@@ -1,0 +1,71 @@
+"""Create editable drafts, annotation tables and timing maps in memory.
+The manuscript is always scanned independently from the ranked search."""
+function review(config::AbstractDict,pool,scans;beam=128,top=3)
+    brief = readbrief(config)
+    check(all(s->brief.lo<=requirecomplete(s).count<=brief.hi, scans),
+          "manuscript syllable count outside brief range")
+    outputs=Dict("score.tsv"=>sprint(scorecard,scans))
+    listing=IOBuffer()
+    for (i,p) in enumerate(compose(brief,pool;beam,top))
+        println(listing,"Draft $i  ",statistics(brief,p))
+        outputs["draft-$i.txt"] = join((c.scan.text for c in p.lines),"\n")*"\n"
+        outputs["analysis-$i.tsv"] = sprint(songreport,brief,p)
+        outputs["score-$i.tsv"] = sprint(scorecard,[c.scan for c in p.lines])
+    end
+    outputs["summary.txt"]=String(take!(listing))
+    outputs
+end
+
+"""Controlled sweep on the supplied pool. Use allpaths=true only for small
+linked tables. Unpruned search is exponential in the number of independent slots."""
+function experiment(io,config,pool;allpaths=false)
+    println(io,"jump_target\temotion_weight\tsearch\tloss\tmean_theme\tmean_jump\tjump_error\temotion_error\tmotif_rate\tids")
+    for t in (0.15,0.70,0.95), c in (0.0,0.9), beam in (allpaths ? (128,nothing) : (128,))
+        b = readbrief(merge(config, Dict("semantic_jump"=>t,"emotional_coherence"=>c)))
+        path=only(compose(b,pool;beam,top=1))
+        s=statistics(b,path)
+        println(io, join((t,c,something(beam,"all"),round.(collect(values(s));digits=5)...,
+                          join((x.id for x in path.lines),",")), '\t'))
+    end
+end
+
+"""List each line with its pronunciation issues. The return value is a count
+of unresolved lines, so a command-line caller can prevent an invalid export."""
+function audit(io,lines,d::Lexicon)
+    check(!isempty(lines),"empty lyric")
+    count = 0
+    println(io,"line\ttext\tsyllables\tstress\trime\tunresolved")
+    for (i,text) in enumerate(lines)
+        s=scanline(d,text)
+        problems=[s.unknown;["$(s.words[k])@$k ($(s.variants[k]) readings)" for k in sort(collect(keys(s.variants)))]]
+        count += !isempty(problems)
+        println(io,join((i,replace(text,'\t'=>' '),s.count,join(u.stress for u in s.units),
+                         join(s.rime," "),join(problems,", ")),'\t'))
+    end
+    count
+end
+
+"""Audit named manuscripts. Refrains within a song are excluded from the
+cross-song report. Punctuation and capitalization are ignored when comparing."""
+function albumcheck(io::IO,songs::AbstractDict,d::Lexicon;meter=6:8)
+    check(!isempty(songs) && !isempty(meter),"missing songs or meter")
+    problems=String[]
+    for name in sort(collect(keys(songs)))
+        lines=songs[name]
+        check(!isempty(lines),"empty song $name")
+        println(io,"# $name")
+        audit(io,lines,d)
+        for (i,line) in enumerate(lines)
+            s=scanline(d,line)
+            if ismissing(s.count) || !(s.count in meter)
+                push!(problems,"$name line $i requires review")
+            end
+        end
+    end
+    for (line,use) in sort!(collect(repeats(songs));by=first)
+        if !allequal(first.(use))
+            push!(problems,"line reused across songs: $line $use")
+        end
+    end
+    problems
+end

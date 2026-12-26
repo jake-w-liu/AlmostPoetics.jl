@@ -1,0 +1,102 @@
+"""Map all ordered notes to consecutive syllables by dynamic programming.
+strengths are accent weights in [0,1]. Each syllable starts on a distinct
+note. Up to maxhold notes can share that syllable, including the attack.
+A tie favors a fresh attack at the end. Rests belong in the caller's timing."""
+function alignnotes(s::Scan,strengths::AbstractVector;maxhold::Int=3)
+    requirecomplete(s)
+    m,n = length(s.units),length(strengths)
+    check(maxhold>=1 && n>=m && cld(n,m)<=maxhold,"cannot fit $m syllables to $n notes")
+    a = [unitvalue(x,"note strength") for x in strengths]
+    cost = fill(Inf,m+1,n+1)
+    parent = zeros(Int,m+1,n+1)
+    cost[1,1]=0
+    for i in 1:m
+        accented = s.units[i].stress>0
+        for j in i:n, k in 1:min(maxhold,j-i+1)
+            # Prefer long notes on accented syllables. Split an unstressed
+            # syllable over several attacks only if the gain warrants it.
+            mismatch = accented ? 1-a[j-k+1] : a[j-k+1]
+            loss = cost[i,j-k+1] + mismatch + (k-1)*(accented ? 0.10 : 0.65)
+            if loss<cost[i+1,j+1]
+                cost[i+1,j+1] = loss
+                parent[i+1,j+1] = k
+            end
+        end
+    end
+    ids = zeros(Int,n)
+    j = n
+    for i in m:-1:1
+        k = parent[i+1,j+1]
+        ids[j-k+1:j] .= i
+        j -= k
+    end
+    (syllable=ids,attack=[true;diff(ids).!=0],loss=cost[end,end])
+end
+
+# Two bars with a final eighth reserved for breath. Pick exactly one onset
+# per syllable. Odd grid indices are beats. Beat 1 is preferred, but a
+# pickup may land on its second eighth while the stressed word hits beat 2.
+function phrasing(s::Scan)
+    requirecomplete(s)
+    m = length(s.units)
+    grid = 15
+    check(m<=grid,"phrase exceeds two-bar grid")
+    cost = fill(Inf,m,grid)
+    pred = zeros(Int,m,grid)
+    ideal = min(2.5,14/m)
+    for i in 1:m, t in i:grid
+        weight = t%4==1 ? 1.0 : isodd(t) ? 0.8 : 0.1
+        accent = s.units[i].stress>0
+        loss = accent ? 1-weight : weight
+        if i==1
+            cost[1,t] = loss + 0.18*(t-1)^2
+        else
+            for u in i-1:t-1
+                d = t-u
+                duration = s.units[i-1].stress>0 ? 0.40*max(0,2-d) : 0.68*max(0,d-1) + (i==2 ? 0.40*max(0,d-1) : 0.0)
+                v = cost[i-1,u]+loss+0.21*(d-ideal)^2+duration
+                if v<cost[i,t]
+                    cost[i,t],pred[i,t] = v,u
+                end
+            end
+        end
+    end
+    t = argmin(cost[end,:].+0.24.*((1:grid).-13).^2)
+    onsets = zeros(Int,m)
+    for i in m:-1:1
+        onsets[i] = t-1
+        t = pred[i,t]
+    end
+    onsets
+end
+
+"""Write a two-bar phrase map in eighth notes. A 1 in review marks a
+stress/beat mismatch. Each entry gives the following silence in eighths."""
+function scorecard(io::IO,scans::AbstractVector{Scan})
+    check(!isempty(scans),"empty score")
+    grids = phrasing.(scans)
+    println(io,"line\tword\ttoken\tpart\tphones\tstress\tonset\tlength\treview\tbreath")
+    for (i,(s,starts)) in enumerate(zip(scans,grids))
+        for (j,u) in enumerate(s.units)
+            start = starts[j]
+            stop = j<length(starts) ? starts[j+1] : 15
+            bad = (u.stress>0) != iseven(start)
+            println(io,join((i,u.word,u.token,u.part,u.phones,u.stress,start,stop-start,
+                             Int(bad),j==length(starts) ? 1 : 0),'\t'))
+        end
+    end
+    nothing
+end
+
+"""Write the selected annotations, preserving editorial evidence separately from lyrics."""
+function songreport(io::IO,b::Brief,p::Path)
+    statistics(b,p)
+    println(io,"slot\tid\ttext\tsyllables\tstress\trime\tmotif\tmood\ttheme\tjump\treason")
+    for (i,c) in enumerate(p.lines)
+        s = c.scan
+        j = i==1 ? "" : string(round(jump(p.lines[i-1].image,c.image);digits=4))
+        println(io,join((i,c.id,s.text,s.count,join(u.stress for u in s.units),
+                         join(s.rime," "),c.motif,join(c.mood,","),c.theme,j,c.reason),'\t'))
+    end
+    nothing
+end
