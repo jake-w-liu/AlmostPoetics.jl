@@ -1,3 +1,5 @@
+const melody_header = "phrase\tslot\tbeat\tduration\tmidi\tsyllable\tstress"
+
 # Each row is a note, including every note of a melisma. Rests are gaps
 # between the end of a note and the next onset, in quarter-note beats.
 struct VocalNote
@@ -49,8 +51,7 @@ the next contiguous note, repeat its number and mark that note with a dash.
 Pickups may have negative beat positions.
 """
 function readmelody(io::IO)
-    header = "phrase\tslot\tbeat\tduration\tmidi\tsyllable\tstress"
-    check(readline(io)==header, "expected melody header $header")
+    check(readline(io)==melody_header, "expected melody header $melody_header")
     notes = VocalNote[]
     slots = Int[]
     templates = Vector{Char}[]

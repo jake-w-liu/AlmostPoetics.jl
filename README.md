@@ -1,6 +1,6 @@
 # AlmostPoetics.jl
 
-English lyric writing and vocal phrasing for Julia 1.13 and newer. The package uses the TOML standard library. Run the tests from this folder with the current Julia release.
+Melody composition, English lyric writing and vocal phrasing for Julia 1.13 and newer. The package uses the TOML standard library. Run the tests from this folder with the current Julia release.
 
 ```sh
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
@@ -8,7 +8,37 @@ julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 
 [Package metadata](Project.toml) · [Tests](test/runtests.jl)
 
-## Start with a melody
+## Compose before writing words
+
+Run the [short example](examples/compose.jl) in a fresh output directory. To work on your own tune, pass a TOML plan as the script’s only argument.
+
+```sh
+out=$(mktemp -d)
+julia --startup-file=no --project=. examples/compose.jl > "$out/melody.tsv" 2> "$out/harmony.tsv"
+```
+
+In Julia, call `result = buildmelody(TOML.parsefile(path))`. Audition the pitches and rests in `result.tsv` first. Check each note against the bar and chord in `result.report`. Once a tune works, use `readbrief(config; melody=result.melody)` to derive the syllable and stress constraints. Keep the score when you change the words.
+
+| Field | Meaning |
+|---|---|
+| `tonic`, `range` | MIDI pitch of scale degree 1 and inclusive low and high MIDI limits. The scale is major. |
+| `chords` | One diatonic triad root per 4/4 bar, as scale degrees 1 through 7. |
+| `phrases` | Name a `figure`, a one-based `bar` and a lyric `slot` at each entrance. A repeated figure keeps its pitches and rhythm. A repeated slot keeps its words. Repeat at least one figure. |
+| `lengths`, `pickup` | Give each figure 3–16 notes of 1–32 eighths each. An optional pickup starts 0–7 eighths before the bar. Include the preceding chord. Leave at least one eighth between phrases. |
+| `contour`, `anchors` | Use one of `+`, `-`, `=` or `?` for each successive move. Optionally pin one-based note numbers to scale degrees. Degree 0 is the leading tone below 1. Degree 8 is the tonic above. |
+| `stress` | One character per note. Use `1`, `0`, `?` or `-` as described below. Defaults to open stress. |
+| `cadence` | Default `open`. A `half` ending lands on V on beat one or three. A `tonic` ending moves by step from degree 2 or 7 on V to degree 1 on the downbeat of I. Use this for the last phrase. |
+| `take` | One-based local rank, default 1. Inspect `result.figures[name]` for the selected degrees, rank and number of available choices. |
+
+### What the profile enforces
+
+Each note must fit every triad it spans across all occurrences. The only exception is an offbeat eighth between two stable notes. Approach and leave it by step as a [passing tone](https://musictheory.pugetsound.edu/mt21c/PassingTones.html) or a [neighbor](https://musictheory.pugetsound.edu/mt21c/NeighborTones.html). Each figure needs at least three different pitches. A pitch may repeat once in succession. The largest move is a perfect fourth. Inside a figure, a fourth must reverse by step immediately. Between phrases only the interval limit applies.
+
+These are choices for a particular kind of singing. Try a different contour or rhythm to change the idea. For more on reusing a motif and varying its answer, see [Berklee’s melody lesson](https://online.berklee.edu/takenote/simple-tools-for-better-melodies/) and [period form](https://musictheory.pugetsound.edu/mt21c/PeriodForm.html).
+
+The [search](src/Composition.jl) ranks candidates by adding two for a repeated pitch, one for an ornament, and the square of the number of skipped degrees for each move. Ties favor lower degrees first. The default budget is 250,000 visited prefixes per figure. If it runs out, narrow the range, anchor a note or raise `budget`. The search ranks figures independently. An incompatible join raises an error so you can choose another take. A passing score still needs a listener.
+
+## Fit words to an existing melody
 
 Run the [self-contained example](examples/fit.jl) from the package directory.
 

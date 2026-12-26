@@ -2,6 +2,7 @@ using Test, AlmostPoetics
 
 @testset "AlmostPoetics" begin
     include("melody.jl")
+    include("composition.jl")
     @testset "Pronunciation and imagery" begin
         d = lexicon(IOBuffer("turn T ER1 N\nburn B ER1 N\nthe DH AH0"))
         @test scanline(d, "The turn.").count == 2
