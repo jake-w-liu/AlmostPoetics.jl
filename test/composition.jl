@@ -28,6 +28,14 @@
         action(p)
         buildmelody(p)
     end
+    # B belongs to V and iii. The last chord under a sustained leading
+    # tone must still be V immediately before the resolution.
+    held = deepcopy(plan)
+    held["figures"]["close"]["lengths"] = [3,1,12,6]
+    insert!(held["chords"],7,5)
+    @test buildmelody(held).figures == song.figures
+    held["chords"][7] = 3
+    @test_throws ArgumentError buildmelody(held)
     for change in [
         p->delete!(p,"chords"),
         p->(p["chords"][3]=2), # same pitches must fit the second appearance

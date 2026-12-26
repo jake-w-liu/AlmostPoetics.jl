@@ -11,6 +11,24 @@ using Test, AlmostPoetics
         @test jump([1,0], [0,1]) == 1
         @test_throws ArgumentError jump([0,0], [1,0])
     end
+    @testset "Dictionary spelling and overrides" begin
+        d = lexicon(IOBuffer("DON’T D OW1 N T\ndon't(2) D OW0 N T"))
+        @test scanline(d,"Don’t").variants == Dict(1=>2)
+        @test only(scanline(prefer!(d,"donʼt",2),"don't").units).stress == 0
+        omitted = IOBuffer()
+        overlay = IOBuffer("mm M\ndon’t D OW0 N T")
+        replaced = lexicon(IOBuffer("don't D OW1 N T"); overlay, unpitched=omitted)
+        @test only(scanline(replaced,"DON‘T").units).stress == 0
+        @test String(take!(omitted)) == "1\tmm M\n"
+        @test_throws ArgumentError lexicon(IOBuffer("go G OW1"); overlay=IOBuffer("mm M\ngo G OW0"))
+        @test_throws ArgumentError lexicon(IOBuffer("go G OW1"); overlay=IOBuffer("mm XX\ngo G OW0"), unpitched=omitted)
+    end
+    @testset "Fresh attacks at equal alignment cost" begin
+        s = scanline(lexicon(IOBuffer("go G OW1")), "go go go")
+        # Every hold costs the same. Favor the latest fresh attacks.
+        @test alignnotes(s,[0.3,0.2,0.2,0.2]).syllable == [1,1,2,3]
+        @test alignnotes(s,[0.3,0.2,0.2,0.2-1e-12]).syllable == [1,2,3,3]
+    end
     @testset "Writer's connections" begin
         s = Dict("a" => readlyrics(IOBuffer("# title\nA spring\n[Verse]\nA ring\nIt’s gone")),
                  "b" => ["The blue boat"])
@@ -42,6 +60,14 @@ using Test, AlmostPoetics
         @test motifmatches([1,1,1], [0,1,2], 1:2) == [1,2]
         @test motifmatches([127], [0], 1:1) == [1]
         @test motifmatches([60,61,62,63], 1:4, 1:2) == [1]
+        @test motifmatches(p[1:4],typemax(UInt64) .- UInt64[5,4,1,0],1:2; tolerance=0) == [1,3]
+        @test motifmatches(p[1:4],Int8[-128,-126,125,127],1:2; tolerance=0) == [1,3]
+        triplet = [0,1//3,4,4+1//3]
+        @test motifmatches(p[1:4],triplet,1:2; tolerance=0) == [1,3]
+        triplet[end] -= 1//8
+        @test motifmatches(p[1:4],triplet,1:2) == [1,3]
+        triplet[end] -= 1//1_000_000
+        @test motifmatches(p[1:4],triplet,1:2) == [1]
         for beats in (Int[], [1,2], [1,2,3,4,5,Inf], [0,1,2,3,4,NaN], [1,1,2,3,4,5], reverse(b))
             @test_throws ArgumentError motifmatches(p,beats,1:2)
         end

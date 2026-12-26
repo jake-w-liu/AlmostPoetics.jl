@@ -27,7 +27,7 @@ In Julia, call `result = buildmelody(TOML.parsefile(path))`. Audition the pitche
 | `lengths`, `pickup` | Give each figure 3–16 notes of 1–32 eighths each. An optional pickup starts 0–7 eighths before the bar. Include the preceding chord. Leave at least one eighth between phrases. |
 | `contour`, `anchors` | Use one of `+`, `-`, `=` or `?` for each successive move. Optionally pin one-based note numbers to scale degrees. Degree 0 is the leading tone below 1. Degree 8 is the tonic above. |
 | `stress` | One character per note. Use `1`, `0`, `?` or `-` as described below. Defaults to open stress. |
-| `cadence` | Default `open`. A `half` ending lands on V on beat one or three. A `tonic` ending moves by step from degree 2 or 7 on V to degree 1 on the downbeat of I. Use this for the last phrase. |
+| `cadence` | Default `open`. A `half` ending lands on V on beat one or three. A `tonic` ending moves by step from degree 2 or 7 on V to degree 1 on the downbeat of I. If you hold the approach note across bars, use V at its attack and in the bar just before I. End the last phrase with this cadence. |
 | `take` | One-based local rank, default 1. Inspect `result.figures[name]` for the selected degrees, rank and number of available choices. |
 
 ### What the profile enforces
@@ -69,7 +69,7 @@ Set `line_syllables = [5, 7, 5]` for three distinct lines. Optionally add `stres
 
 ## Writing and checking
 
-- [English](src/English.jl) reads CMU-style pronunciations, scans lines and compares rhymes. Unknown words and unresolved variants remain visible. Use `prefer!` for a default or supply a reading for each ambiguous word.
+- [English](src/English.jl) reads CMU-style pronunciations, scans lines and compares rhymes. The dictionary and lyric scanner treat curly and straight apostrophes alike. Unknown words and unresolved variants remain visible. Use `prefer!` for a default or supply a reading for each ambiguous word.
 - [Sequence](src/Sequence.jl) ranks combinations of authored lines under a brief. The jump between two images is cosine distance between annotations supplied by the writer. An independent mood vector can keep the emotion steady as the images change.
 - [Workshop](src/Workshop.jl) expands a local grammar and finds repeated lines. [Review](src/Review.jl) checks manuscripts, compares settings and prints drafts and annotations. [Score](src/Score.jl) aligns sung syllables to note accents.
 - [Trace](src/Trace.jl) checks the links a writer wants to preserve and finds a recurring pitch and rhythm pattern in a vocal score. It does not judge emotional effect or infer poetic intent.
@@ -85,5 +85,7 @@ The result labels adjacent lines as `turn`, a later line as `return`, and two so
 ## What repeated in the tune?
 
 `motifmatches(notes, beats, span; tolerance=1/8)` takes MIDI pitches, strictly increasing onset positions in quarter-note beats and a one-based source range. Each result is a starting position, including the source. Pitches must match exactly. Each onset is measured from its own phrase start. At 108 BPM the default allowance is about 69 ms.
+
+For strict comparisons of triplets, pass integer or rational beats such as `[0, 1//3, 4, 4+1//3]` and set `tolerance=0`. Floating-point beats use `Float64` arithmetic, so leave a small tolerance for rounding when you read decimal positions.
 
 Choose syllable attacks to compare words or every note to include written turns. The function checks one melodic line. It ignores timbre, loudness, durations and pitch bends. A high count alone tells you little about how memorable the song is.

@@ -11,6 +11,7 @@ end
 const Lexicon = Dict{String,Vector{Reading}}
 const vowels = Set(split("AA AE AH AO AW AY EH ER EY IH IY OW OY UH UW"))
 const consonants = Set(split("B CH D DH F G HH JH K L M N NG P R S SH T TH V W Y Z ZH"))
+wordkey(text) = lowercase(replace(text,'’'=>'\'', '‘'=>'\'', 'ʼ'=>'\''))
 isvowel(p) = endswith(p, r"[012]$")
 bare(p) = replace(p, r"[012]$"=>"")
 function pronunciation(s)
@@ -33,8 +34,9 @@ end
 """Load CMU-style entries from an IO or path. Variants keep file order.
 The optional overlay replaces all readings for matching words. To load a
 speech dictionary that includes non-syllabic sounds, pass an IO stream as
-`unpitched`. Valid consonant-only entries go to that stream with their line
-numbers. The default is strict. Invalid phone symbols always raise an error.
+`unpitched`. Valid consonant-only entries from the dictionary and overlay go
+to that stream with line numbers local to each input. The default is strict.
+Invalid phone symbols always raise an error.
 """
 function lexicon(io::IO; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
     d = Lexicon()
@@ -43,7 +45,7 @@ function lexicon(io::IO; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
         (isempty(line) || startswith(line, ";;;")) && continue
         x = split(line; limit=2)
         check(length(x)==2, "dictionary line $n needs a word and phones")
-        word = replace(lowercase(first(x)), r"\(\d+\)$"=>"")
+        word = replace(wordkey(first(x)), r"\(\d+\)$"=>"")
         check(!isempty(word), "empty word on dictionary line $n")
         if !isnothing(unpitched)
             phones = split(uppercase(last(x)))
@@ -61,14 +63,14 @@ function lexicon(io::IO; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
         push!(get!(d, word, Reading[]), reading)
     end
     check(!isempty(d), "empty dictionary")
-    isnothing(overlay) || merge!(d,lexicon(overlay))
+    isnothing(overlay) || merge!(d,lexicon(overlay; unpitched))
     d
 end
 lexicon(path::AbstractString; kw...) = open(io -> lexicon(io; kw...),path)
 
 """Choose a 1-based reading for this lexicon, without changing other words."""
 function prefer!(d::Lexicon, word::AbstractString, i::Integer)
-    w = lowercase(word)
+    w = wordkey(word)
     check(haskey(d,w) && 1 <= i <= length(d[w]), "unknown word or variant $w/$i")
     d[w] = [d[w][i]]
     d
@@ -77,7 +79,7 @@ end
 """Normalize case, English apostrophes and hyphens. Retain digits and non-English
 words in the token stream so they are reported as unknown, never silently lost."""
 function tokenize(line::AbstractString)
-    s = lowercase(replace(line,'’'=>'\'', '‘'=>'\'', 'ʼ'=>'\''))
+    s = wordkey(line)
     [String(m.match) for m in eachmatch(r"[\p{L}\p{M}\p{N}]+(?:'[\p{L}\p{M}\p{N}]+)*",s)]
 end
 

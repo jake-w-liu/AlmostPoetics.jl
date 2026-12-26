@@ -66,7 +66,15 @@ function motifmatches(notes::AbstractVector, beats::AbstractVector, span::UnitRa
           "expected a finite, nonnegative beat tolerance")
     check(all(n -> n isa Integer && !(n isa Bool) && 0 <= n <= 127, notes), "expected MIDI pitches")
     check(all(t -> t isa Real && !(t isa Bool) && isfinite(t), beats), "invalid beat")
-    time = Float64.(beats)
+    # Relative triplet positions must survive translation by whole bars.
+    # Widen exact input before subtraction to avoid overflow or lost fractions.
+    time = if eltype(beats) <: Integer
+        signed.(widen.(beats))
+    elseif all(t -> t isa Union{Integer,Rational}, beats)
+        big.(beats)
+    else
+        Float64.(beats)
+    end
     check(all(isfinite, time) && all(i -> time[i] > time[i-1], 2:length(time)) &&
           isfinite(last(time) - first(time)), "expected strictly increasing, finite beat positions")
     start = Int(first(span))

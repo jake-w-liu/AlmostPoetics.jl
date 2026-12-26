@@ -17,7 +17,10 @@ function alignnotes(s::Scan,strengths::AbstractVector;maxhold::Int=3)
             # syllable over several attacks only if the gain warrants it.
             mismatch = accented ? 1-a[j-k+1] : a[j-k+1]
             loss = cost[i,j-k+1] + mismatch + (k-1)*(accented ? 0.10 : 0.65)
-            if loss<cost[i+1,j+1]
+            # Two additions per syllable can round equal paths differently.
+            # Keep the shorter final hold when costs differ only by roundoff.
+            best = cost[i+1,j+1]
+            if loss<best && !isapprox(loss,best; rtol=2i*eps(Float64))
                 cost[i+1,j+1] = loss
                 parent[i+1,j+1] = k
             end

@@ -78,7 +78,8 @@ function noteoptions(plan, f, starts)
     for s in starts
         t = s + offsets[end]
         if ending=="tonic"
-            check(root(t)==1 && root(s+offsets[end-1])==5 && t%8==0,
+            # A held note can change harmony between its attack and resolution.
+            check(t%8==0 && root(t)==1 && root(t-1)==5 && root(s+offsets[end-1])==5,
                   "tonic cadence needs V to I on the downbeat at eighth $t")
         elseif ending=="half"
             check(root(t)==5 && t%4==0,"half cadence needs V on a strong beat at eighth $t")
