@@ -55,7 +55,10 @@ function variations(b::Brief,d::Lexicon,cfg::AbstractDict; limit::Int=10_000)
             push!(seen,key)
             push!(result,(slot=slot,label=label,scan=sc))
         end
-        check(length(result)>before,"rule $label has no new admissible lines")
+        if length(result)==before
+            count = isnothing(b.counts) ? "$(b.lo)–$(b.hi)" : string(b.counts[slot])
+            throw(ArgumentError("rule $label has no new admissible lines in slot $slot ($count syllables, stress $(repr(b.stress[slot])))"))
+        end
     end
     result
 end

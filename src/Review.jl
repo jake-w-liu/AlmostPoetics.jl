@@ -1,16 +1,19 @@
-"""Create editable drafts, annotation tables and timing maps in memory.
-The manuscript is always scanned independently from the ranked search."""
-function review(config::AbstractDict,pool,scans;beam=128,top=3)
-    brief = readbrief(config)
-    check(all(s->brief.lo<=requirecomplete(s).count<=brief.hi, scans),
-          "manuscript syllable count outside brief range")
-    outputs=Dict("score.tsv"=>sprint(scorecard,scans))
+"""Rank drafts before a manuscript exists, or also check an existing manuscript.
+The optional melody controls both search and score export. Drafts follow performance
+order, while each analysis lists the unique lyric slots."""
+function review(config::AbstractDict,pool,scans=nothing;beam=128,top=3,melody=nothing)
+    brief = readbrief(config;melody)
+    outputs = Dict{String,String}()
+    if !isnothing(scans)
+        outputs["score.tsv"] = sprint(scorecard,brief,scans)
+    end
+    order = isnothing(melody) ? (1:length(brief.scheme)) : melody.slots
     listing=IOBuffer()
     for (i,p) in enumerate(compose(brief,pool;beam,top))
         println(listing,"Draft $i  ",statistics(brief,p))
-        outputs["draft-$i.txt"] = join((c.scan.text for c in p.lines),"\n")*"\n"
+        outputs["draft-$i.txt"] = join((p.lines[k].scan.text for k in order),"\n")*"\n"
         outputs["analysis-$i.tsv"] = sprint(songreport,brief,p)
-        outputs["score-$i.tsv"] = sprint(scorecard,[c.scan for c in p.lines])
+        outputs["score-$i.tsv"] = sprint(scorecard,brief,[c.scan for c in p.lines])
     end
     outputs["summary.txt"]=String(take!(listing))
     outputs
@@ -18,10 +21,10 @@ end
 
 """Controlled sweep on the supplied pool. Use allpaths=true only for small
 linked tables. Unpruned search is exponential in the number of independent slots."""
-function experiment(io,config,pool;allpaths=false)
+function experiment(io,config,pool;allpaths=false,melody=nothing)
     println(io,"jump_target\temotion_weight\tsearch\tloss\tmean_theme\tmean_jump\tjump_error\temotion_error\tmotif_rate\tids")
     for t in (0.15,0.70,0.95), c in (0.0,0.9), beam in (allpaths ? (128,nothing) : (128,))
-        b = readbrief(merge(config, Dict("semantic_jump"=>t,"emotional_coherence"=>c)))
+        b = readbrief(merge(config, Dict("semantic_jump"=>t,"emotional_coherence"=>c));melody)
         path=only(compose(b,pool;beam,top=1))
         s=statistics(b,path)
         println(io, join((t,c,something(beam,"all"),round.(collect(values(s));digits=5)...,

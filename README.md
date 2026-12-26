@@ -8,6 +8,35 @@ julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 
 [Package metadata](Project.toml) · [Tests](test/runtests.jl)
 
+## Start with a melody
+
+Run the [self-contained example](examples/fit.jl) from the package directory.
+
+```sh
+julia --startup-file=no --project=. examples/fit.jl
+```
+
+The opening phrase has three notes but only two syllables. The second syllable continues onto the third note. The example keeps “The tide” and “The rain”, rejects “The water”, and prints a note table with the opening words repeated at the end.
+
+1. Write the tune in a tab-separated file. Use the header below. Beats and durations are in quarter notes. Negative starts allow pickups. Leave gaps for rests.
+2. Give each performed phrase a consecutive number starting at 1. Assign a new slot to each new lyric line in order. Reuse its slot for a repeated line. The tune on the repeat may change.
+3. Number syllables from 1 in each phrase. Use `0` for weak, `1` for stressed and `?` for either. Both primary and secondary English stress count as stressed. For another note on the same syllable, repeat its number and write `-`. A hold cannot cross a rest. All occurrences of a slot must agree on syllable count and have compatible stresses.
+
+```tsv
+phrase	slot	beat	duration	midi	syllable	stress
+1	1	-0.5	0.5	60	1	0
+1	1	0	1.5	65	2	1
+1	1	1.5	1.0	64	2	-
+```
+
+Pass `melody = readmelody("melody.tsv")` to `readbrief(config; melody)`. Give the brief one scheme character per distinct lyric slot. Use `variations(brief, dict, grammar)` to expand the writer’s word lists and templates. Use `scorecard(stdout, brief, scans)` to check the selected lines and print the original pitches, beats and durations. The export marks continued syllables with `attack = 0`.
+
+For an annotated candidate table, `review(config, pool; melody)` ranks drafts before a manuscript exists. Add scans as a third positional argument to check a chosen manuscript. Supply either the distinct lines in slot order or all performed lines with their repeats. The ranking uses writer-supplied annotations. It cannot assess the sound of a tune.
+
+### When only the syllable counts are known
+
+Set `line_syllables = [5, 7, 5]` for three distinct lines. Optionally add `stress = ["??1?1", "", "??1?1"]`. An empty template leaves stress open. The scorecard lists syllables without assigning new notes. The older `syllables = [5, 7]` still means an inclusive range for every line. Any supplied range, exact counts and melody must agree.
+
 ## Writing and checking
 
 - [English](src/English.jl) reads CMU-style pronunciations, scans lines and compares rhymes. Unknown words and unresolved variants remain visible. Use `prefer!` for a default or supply a reading for each ambiguous word.

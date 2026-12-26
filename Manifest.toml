@@ -8,7 +8,7 @@ project_hash = "cddf0b23225c5d2c831eb704d0fdf4a9abeae858"
 deps = ["TOML"]
 path = "."
 uuid = "1d87ab6c-c599-41ca-9e10-c31b7633801f"
-version = "0.1.0"
+version = "0.2.0"
 
 [[deps.Dates]]
 deps = ["Printf"]

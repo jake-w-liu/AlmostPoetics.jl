@@ -16,6 +16,8 @@ struct Brief
     title::String
     lo::Int
     hi::Int
+    counts::Union{Nothing,Vector{Int}}
+    melody::Union{Nothing,Melody}
     target::Float64
     coherence::Float64
     recurrence::Float64
@@ -33,28 +35,22 @@ function mood(v)
     check(v isa AbstractVector && !isempty(v), "expected an emotion vector")
     [unitvalue(x,"emotion") for x in v]
 end
-function readbrief(raw::AbstractDict)
-    keys0 = split("title theme emotion motifs tempo meter form syllables semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme stress forbidden requires")
+function readbrief(raw::AbstractDict; melody::Union{Nothing,Melody}=nothing)
+    keys0 = split("title theme emotion motifs tempo meter form syllables line_syllables semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme stress forbidden requires")
     extra = setdiff(collect(keys(raw)),keys0)
     check(isempty(extra),"unrecognized brief fields $extra")
-    for k in split("title syllables semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme")
+    for k in split("title semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme")
         check(haskey(raw,k),"missing brief field $k")
     end
-    limits = raw["syllables"]
-    check(limits isa Vector && length(limits)==2 && all(x->x isa Int,limits) &&
-          1<=limits[1]<=limits[2],"invalid syllable range")
     scheme = raw["scheme"]
-    check(scheme isa String && occursin(r"^[A-Z.]+$",scheme),"use A–Z or . in scheme")
+    check(scheme isa String && occursin(r"\A[A-Z.]+\z",scheme),"use A–Z or . in scheme")
     style = raw["rhyme"]
     check(style in ("none","slant","perfect"), "rhyme must be none, slant or perfect")
     check(style!="none" || all(==('.'),scheme), "use only dots with rhyme=none")
     check(raw["arc"] isa Vector && !isempty(raw["arc"]), "missing emotion arc")
     arc = mood.(raw["arc"])
     check(allequal(length.(arc)), "inconsistent emotion dimensions")
-    stress = get(raw,"stress",fill("",length(scheme)))
-    check(stress isa Vector && length(stress)==length(scheme) &&
-          all(s->s isa String && (isempty(s) || (occursin(r"^[01?]+$",s) &&
-          limits[1]<=length(s)<=limits[2])),stress),"invalid stress templates")
+    limits,counts,stress = constraints(raw,length(scheme),melody)
     banned = get(raw,"forbidden",String[])
     check(banned isa Vector && all(x->x isa String && !isempty(tokenize(x)),banned),
           "invalid banned phrase")
@@ -63,14 +59,14 @@ function readbrief(raw::AbstractDict)
           all(y->y isa String && !isempty(y),x),values(edges)),"invalid predecessor table")
     t = raw["title"]
     check(t isa String && !isempty(strip(t)), "missing title")
-    Brief(t,limits[1],limits[2],unitvalue(raw["semantic_jump"],"jump"),
+    Brief(t,limits[1],limits[2],counts,melody,unitvalue(raw["semantic_jump"],"jump"),
           unitvalue(raw["emotional_coherence"],"coherence"),
           unitvalue(raw["motif_recurrence"],"recurrence"),
           unitvalue(raw["abstraction"],"abstraction"),arc,scheme,Symbol(style),
-          String.(stress),[join(tokenize(x)," ") for x in banned],edges)
+          stress,[join(tokenize(x)," ") for x in banned],edges)
 end
 """Read a TOML brief. Scheme length determines the number of distinct lyric slots."""
-readbrief(src::Union{IO,AbstractString}) = readbrief(TOML.parse(read(src,String)))
+readbrief(src::Union{IO,AbstractString}; kw...) = readbrief(TOML.parse(read(src,String)); kw...)
 
 function normed(v)
     check(!isempty(v) && all(isfinite,v), "non-finite or empty image")
@@ -127,6 +123,7 @@ end
 admissible(b,c) = fits(b,c.slot,c.scan)
 function fits(b,slot,scan)
     b.lo<=scan.count<=b.hi || return false
+    isnothing(b.counts) || b.counts[slot]==scan.count || return false
     template = b.stress[slot]
     if !isempty(template)
         length(template)==scan.count || return false
@@ -193,7 +190,10 @@ function prepare(b,pool)
         admissible(b,c) && push!(groups[c.slot],c)
     end
     for (i,g) in enumerate(groups)
-        check(!isempty(g),"slot $i has no candidates after meter and phrase checks")
+        if isempty(g)
+            need = isnothing(b.counts) ? "$(b.lo)–$(b.hi)" : string(b.counts[i])
+            throw(ArgumentError("slot $i has no candidates after phrase checks ($need syllables, stress $(repr(b.stress[i])))"))
+        end
         sort!(g;by=c->c.id)
     end
     groups

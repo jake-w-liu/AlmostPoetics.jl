@@ -100,3 +100,59 @@ function songreport(io::IO,b::Brief,p::Path)
     end
     nothing
 end
+
+# A manuscript can list unique lines or include performed repetitions. Check
+# every repetition before using the first reading for the slot.
+function slotlines(b::Brief, scans)
+    n = length(b.scheme)
+    order = isnothing(b.melody) ? (1:n) : b.melody.slots
+    check(length(scans) in (n,length(order)),
+          "expected $n unique lines or $(length(order)) performed lines")
+    lines = Scan[]
+    for (i,s) in enumerate(scans)
+        slot = length(scans)==n ? i : order[i]
+        requirecomplete(s)
+        check(fits(b,slot,s),
+              "line $i fails slot $slot ($(b.counts[slot]) syllables, stress $(repr(b.stress[slot]))) or forbidden text")
+        if slot>length(lines)
+            push!(lines,s)
+        else
+            prev = lines[slot]
+            check(prev.words==s.words && prev.units==s.units,
+                  "performed line $i changes words or pronunciation on repeat of slot $slot")
+        end
+    end
+    lines
+end
+
+"""
+    scorecard(io, brief, scans)
+
+Underlay one line per lyric slot or a manuscript including the repeats.
+A melody keeps its original onsets, pitches, note lengths, rests and holds.
+With exact counts alone the table lists syllables without inventing timing.
+Range-only briefs retain the legacy two-bar scorecard.
+"""
+function scorecard(io::IO,b::Brief,scans::AbstractVector{Scan})
+    if isnothing(b.counts)
+        check(all(s->b.lo<=requirecomplete(s).count<=b.hi,scans),
+              "manuscript syllable count outside brief range")
+        return scorecard(io,scans)
+    end
+    lines = slotlines(b,scans)
+    if isnothing(b.melody)
+        println(io,"slot\tsyllable\tword\ttoken\tpart\tphones\tstress")
+        for (slot,s) in enumerate(lines), (i,u) in enumerate(s.units)
+            println(io,join((slot,i,u.word,u.token,u.part,u.phones,u.stress),'\t'))
+        end
+        return
+    end
+    println(io,"phrase\tslot\tbeat\tduration\tmidi\tsyllable\tattack\tword\ttoken\tpart\tphones\tstress")
+    for note in b.melody.notes
+        u = lines[note.slot].units[note.syllable]
+        println(io,join((note.phrase,note.slot,note.beat,note.duration,note.midi,
+                         note.syllable,Int(note.stress!='-'),u.word,u.token,u.part,
+                         u.phones,u.stress),'\t'))
+    end
+    nothing
+end
