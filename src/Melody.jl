@@ -142,5 +142,19 @@ function constraints(raw,slots,melody)
         end
         push!(merged,s)
     end
-    limits, isnothing(counts) ? nothing : collect(Int,counts), merged
+    tones = get(raw,"tones",nothing)
+    if haskey(raw,"tones")
+        check(tones isa Vector && length(tones)==slots,"need one tone template per slot")
+        for (i,t) in enumerate(tones)
+            check(t isa String && (isempty(t) || (occursin(r"\A[12345?]+\z",t) &&
+                  limits[1]<=length(t)<=limits[2])), "invalid tone template in slot $i")
+            check(isempty(t) || isnothing(counts) || length(t)==counts[i],
+                  "tone length conflicts with count in slot $i")
+            s = merged[i]
+            check(all(==('?'),s), "Mandarin tones conflict with English stress in slot $i")
+            check(isempty(t) || isempty(s) || length(s)==length(t),
+                  "tone and stress lengths conflict in slot $i")
+        end
+    end
+    limits, isnothing(counts) ? nothing : collect(Int,counts), merged, tones
 end

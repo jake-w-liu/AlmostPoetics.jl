@@ -5,6 +5,8 @@ function review(config::AbstractDict,pool,scans=nothing;beam=128,top=3,melody=no
     brief = readbrief(config;melody)
     outputs = Dict{String,String}()
     if !isnothing(scans)
+        check(isempty(pool) || all(s->s.language==first(pool).scan.language,scans),
+              "manuscript and candidate pool must use the same language")
         outputs["score.tsv"] = sprint(scorecard,brief,scans)
     end
     order = isnothing(melody) ? (1:length(brief.scheme)) : melody.slots
@@ -37,12 +39,12 @@ of unresolved lines, so a command-line caller can prevent an invalid export."""
 function audit(io,lines,d::Lexicon)
     check(!isempty(lines),"empty lyric")
     count = 0
-    println(io,"line\ttext\tsyllables\tstress\trime\tunresolved")
+    println(io,"line\ttext\tsyllables\t$(feature(language(d)))\trime\tunresolved")
     for (i,text) in enumerate(lines)
         s=scanline(d,text)
         problems=[s.unknown;["$(s.words[k])@$k ($(s.variants[k]) readings)" for k in sort(collect(keys(s.variants)))]]
         count += !isempty(problems)
-        println(io,join((i,replace(text,'\t'=>' '),s.count,join(u.stress for u in s.units),
+        println(io,join((i,replace(text,'\t'=>' '),s.count,join(prosody.(s.units)),
                          join(s.rime," "),join(problems,", ")),'\t'))
     end
     count

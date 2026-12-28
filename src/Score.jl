@@ -1,9 +1,15 @@
-"""Map all ordered notes to consecutive syllables by dynamic programming.
+function requirestress(s)
+    requirecomplete(s)
+    check(s.language==:english,
+          "this alignment needs English stress. For Mandarin use scorecard(io, brief, scans)")
+end
+
+"""Map all ordered notes to consecutive English syllables by dynamic programming.
 strengths are accent weights in [0,1]. Each syllable starts on a distinct
 note. Up to maxhold notes can share that syllable, including the attack.
 A tie favors a fresh attack at the end. Rests belong in the caller's timing."""
 function alignnotes(s::Scan,strengths::AbstractVector;maxhold::Int=3)
-    requirecomplete(s)
+    requirestress(s)
     m,n = length(s.units),length(strengths)
     check(maxhold>=1 && n>=m && cld(n,m)<=maxhold,"cannot fit $m syllables to $n notes")
     a = [unitvalue(x,"note strength") for x in strengths]
@@ -40,7 +46,7 @@ end
 # per syllable. Odd grid indices are beats. Beat 1 is preferred, but a
 # pickup may land on its second eighth while the stressed word hits beat 2.
 function phrasing(s::Scan)
-    requirecomplete(s)
+    requirestress(s)
     m = length(s.units)
     grid = 15
     check(m<=grid,"phrase exceeds two-bar grid")
@@ -94,11 +100,12 @@ end
 """Write the selected annotations, preserving editorial evidence separately from lyrics."""
 function songreport(io::IO,b::Brief,p::Path)
     statistics(b,p)
-    println(io,"slot\tid\ttext\tsyllables\tstress\trime\tmotif\tmood\ttheme\tjump\treason")
+    marker = feature(first(p.lines).scan.language)
+    println(io,"slot\tid\ttext\tsyllables\t$marker\trime\tmotif\tmood\ttheme\tjump\treason")
     for (i,c) in enumerate(p.lines)
         s = c.scan
         j = i==1 ? "" : string(round(jump(p.lines[i-1].image,c.image);digits=4))
-        println(io,join((i,c.id,s.text,s.count,join(u.stress for u in s.units),
+        println(io,join((i,c.id,s.text,s.count,join(prosody.(s.units)),
                          join(s.rime," "),c.motif,join(c.mood,","),c.theme,j,c.reason),'\t'))
     end
     nothing
@@ -116,7 +123,7 @@ function slotlines(b::Brief, scans)
         slot = length(scans)==n ? i : order[i]
         requirecomplete(s)
         check(fits(b,slot,s),
-              "line $i fails slot $slot ($(b.counts[slot]) syllables, stress $(repr(b.stress[slot]))) or forbidden text")
+              "line $i fails slot $slot ($(requirements(b,slot,s.language))) or forbidden text")
         if slot>length(lines)
             push!(lines,s)
         else
@@ -134,28 +141,34 @@ end
 Underlay one line per lyric slot or a manuscript including the repeats.
 A melody keeps its original onsets, pitches, note lengths, rests and holds.
 With exact counts alone the table lists syllables without inventing timing.
-Range-only briefs retain the legacy two-bar scorecard.
+Range-only English briefs retain the two-bar scorecard. Mandarin briefs
+without notes list the pinyin and lexical tone of each sung character.
 """
 function scorecard(io::IO,b::Brief,scans::AbstractVector{Scan})
-    if isnothing(b.counts)
+    check(!isempty(scans),"empty score")
+    lang = first(scans).language
+    check(all(s->s.language==lang,scans),"expected one language per manuscript")
+    checklanguage(b,lang)
+    if isnothing(b.counts) && lang==:english
         check(all(s->b.lo<=requirecomplete(s).count<=b.hi,scans),
               "manuscript syllable count outside brief range")
         return scorecard(io,scans)
     end
     lines = slotlines(b,scans)
+    fields = lang==:mandarin ? "pinyin\ttone" : "phones\tstress"
     if isnothing(b.melody)
-        println(io,"slot\tsyllable\tword\ttoken\tpart\tphones\tstress")
+        println(io,"slot\tsyllable\tword\ttoken\tpart\t$fields")
         for (slot,s) in enumerate(lines), (i,u) in enumerate(s.units)
-            println(io,join((slot,i,u.word,u.token,u.part,u.phones,u.stress),'\t'))
+            println(io,join((slot,i,u.word,u.token,u.part,u.phones,prosody(u)),'\t'))
         end
         return
     end
-    println(io,"phrase\tslot\tbeat\tduration\tmidi\tsyllable\tattack\tword\ttoken\tpart\tphones\tstress")
+    println(io,"phrase\tslot\tbeat\tduration\tmidi\tsyllable\tattack\tword\ttoken\tpart\t$fields")
     for note in b.melody.notes
         u = lines[note.slot].units[note.syllable]
         println(io,join((note.phrase,note.slot,note.beat,note.duration,note.midi,
                          note.syllable,Int(note.stress!='-'),u.word,u.token,u.part,
-                         u.phones,u.stress),'\t'))
+                         u.phones,prosody(u)),'\t'))
     end
     nothing
 end

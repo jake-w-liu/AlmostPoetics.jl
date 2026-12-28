@@ -26,6 +26,7 @@ struct Brief
     scheme::String
     rhyme::Symbol
     stress::Vector{String}
+    tones::Union{Nothing,Vector{String}}
     forbidden::Vector{String}
     requires::Dict{String,Vector{String}}
 end
@@ -36,7 +37,7 @@ function mood(v)
     [unitvalue(x,"emotion") for x in v]
 end
 function readbrief(raw::AbstractDict; melody::Union{Nothing,Melody}=nothing)
-    keys0 = split("title theme emotion motifs tempo meter form syllables line_syllables semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme stress forbidden requires")
+    keys0 = split("title theme emotion motifs tempo meter form syllables line_syllables semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme stress tones forbidden requires")
     extra = setdiff(collect(keys(raw)),keys0)
     check(isempty(extra),"unrecognized brief fields $extra")
     for k in split("title semantic_jump emotional_coherence motif_recurrence abstraction arc scheme rhyme")
@@ -50,7 +51,7 @@ function readbrief(raw::AbstractDict; melody::Union{Nothing,Melody}=nothing)
     check(raw["arc"] isa Vector && !isempty(raw["arc"]), "missing emotion arc")
     arc = mood.(raw["arc"])
     check(allequal(length.(arc)), "inconsistent emotion dimensions")
-    limits,counts,stress = constraints(raw,length(scheme),melody)
+    limits,counts,stress,tones = constraints(raw,length(scheme),melody)
     banned = get(raw,"forbidden",String[])
     check(banned isa Vector && all(x->x isa String && !isempty(tokenize(x)),banned),
           "invalid banned phrase")
@@ -63,7 +64,7 @@ function readbrief(raw::AbstractDict; melody::Union{Nothing,Melody}=nothing)
           unitvalue(raw["emotional_coherence"],"coherence"),
           unitvalue(raw["motif_recurrence"],"recurrence"),
           unitvalue(raw["abstraction"],"abstraction"),arc,scheme,Symbol(style),
-          stress,[join(tokenize(x)," ") for x in banned],edges)
+          stress,tones,[join(tokenize(x)," ") for x in banned],edges)
 end
 """Read a TOML brief. Scheme length determines the number of distinct lyric slots."""
 readbrief(src::Union{IO,AbstractString}; kw...) = readbrief(TOML.parse(read(src,String)); kw...)
@@ -121,12 +122,32 @@ function target(b,i)
     b.arc[l] .+ (t-l).*(b.arc[h].-b.arc[l])
 end
 admissible(b,c) = fits(b,c.slot,c.scan)
+function checklanguage(b,lang)
+    if lang == :mandarin
+        check(all(s->all(==('?'),s), b.stress),
+              "use ? on Mandarin attacks and - on holds, and specify tones separately")
+        check(b.rhyme != :slant, "Mandarin supports perfect finals or no rhyme")
+    else
+        check(isnothing(b.tones), "tone templates require a Mandarin lexicon")
+    end
+end
+function requirements(b,slot,lang)
+    count = isnothing(b.counts) ? "$(b.lo)–$(b.hi)" : string(b.counts[slot])
+    template = isnothing(b.tones) ? b.stress[slot] : b.tones[slot]
+    "$count syllables, $(feature(lang)) $(repr(template))"
+end
 function fits(b,slot,scan)
     b.lo<=scan.count<=b.hi || return false
     isnothing(b.counts) || b.counts[slot]==scan.count || return false
     template = b.stress[slot]
-    if !isempty(template)
-        length(template)==scan.count || return false
+    isempty(template) || length(template)==scan.count || return false
+    if scan.language == :mandarin
+        if !isnothing(b.tones)
+            t = b.tones[slot]
+            isempty(t) || (length(t)==scan.count &&
+                all(k=='?' || k-'0'==u.tone for (k,u) in zip(t,scan.units))) || return false
+        end
+    else
         all(k=='?' || (k=='1')==(u.stress>0) for (k,u) in zip(template,scan.units)) || return false
     end
     line = " "*join(scan.words," ")*" "
@@ -177,6 +198,9 @@ function prepare(b,pool)
     n = length(b.scheme)
     groups = [Candidate[] for _ in 1:n]
     check(!isempty(pool),"no candidates")
+    lang = first(pool).scan.language
+    checklanguage(b,lang)
+    check(all(c->c.scan.language==lang,pool), "expected one language per candidate pool")
     check(allunique(c.id for c in pool),"duplicate candidate ids")
     index = Dict(c.id=>c.slot for c in pool)
     for (dest,prev) in b.requires
@@ -191,8 +215,7 @@ function prepare(b,pool)
     end
     for (i,g) in enumerate(groups)
         if isempty(g)
-            need = isnothing(b.counts) ? "$(b.lo)–$(b.hi)" : string(b.counts[i])
-            throw(ArgumentError("slot $i has no candidates after phrase checks ($need syllables, stress $(repr(b.stress[i])))"))
+            throw(ArgumentError("slot $i has no candidates after phrase checks ($(requirements(b,i,lang)))"))
         end
         sort!(g;by=c->c.id)
     end
@@ -227,6 +250,8 @@ observed jump and mean absolute distance to the editorial emotion targets."""
 function statistics(b::Brief,p::Path)
     n = length(p.lines)
     check(n==length(b.scheme),"incomplete path")
+    checklanguage(b,first(p.lines).scan.language)
+    check(allequal(c.scan.language for c in p.lines),"expected one language per draft")
     prev = Candidate[]
     error = drift = leaps = theme = 0.0
     hits = 0

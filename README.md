@@ -1,12 +1,34 @@
 # AlmostPoetics.jl
 
-Melody composition, English lyric writing and vocal phrasing for Julia 1.13 and newer. The package uses the TOML standard library. Run the tests from this folder with the current Julia release.
+Write and compare poems and lyrics in English or Mandarin, with or without a melody. AlmostPoetics uses Julia 1.13 or newer and the TOML standard library. Run the tests from this folder with the current Julia release.
 
 ```sh
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 ```
 
 [Package metadata](Project.toml) · [Tests](test/runtests.jl)
+
+## 中文现代诗 · Modern Chinese poetry
+
+Run [門後](examples/mandarin.jl) offline. The example changes one character between two drafts and compares the images before and after a line returns.
+
+```sh
+julia --startup-file=no --project=. examples/mandarin.jl
+```
+
+```julia
+using AlmostPoetics
+d = mandarin()
+s = scanline(d, "我替你關燈。")
+s.count                    # 5
+[u.tone for u in s.units]  # [3, 4, 3, 1, 1]
+readings(d, "重")          # ["zhong4", "chong2"]
+scanline(d, "重来"; choices=Dict(1=>"chong2")).count  # 2
+```
+
+简体字和繁體字都可以直接输入。多音字要按语境选读音。例子里，门后的铅笔线先让人想到身高。试着把「高」换成「大」，再读一遍「我替你關燈」。
+
+Use the [Mandarin guide](docs/mandarin.md) for pronunciation, line lengths, rhyme and melody. The [research note](docs/returns.md) shows what the example measures and proposes a reader study.
 
 ## Compose before writing words
 
@@ -69,7 +91,7 @@ Set `line_syllables = [5, 7, 5]` for three distinct lines. Optionally add `stres
 
 ## Writing and checking
 
-- [English](src/English.jl) reads CMU-style pronunciations, scans lines and compares rhymes. The dictionary and lyric scanner treat curly and straight apostrophes alike. Unknown words and unresolved variants remain visible. Use `prefer!` for a default or supply a reading for each ambiguous word.
+- [English](src/English.jl) reads CMU-style pronunciations. [Mandarin](src/Mandarin.jl) loads numbered pinyin. The [shared scanner](src/Pronunciation.jl) keeps unknown words and unresolved readings visible. Use `prefer!` for a default or choose a reading per token.
 - [Sequence](src/Sequence.jl) ranks combinations of authored lines under a brief. The jump between two images is cosine distance between annotations supplied by the writer. An independent mood vector can keep the emotion steady as the images change.
 - [Workshop](src/Workshop.jl) expands a local grammar and finds repeated lines. [Review](src/Review.jl) checks manuscripts, compares settings and prints drafts and annotations. [Score](src/Score.jl) aligns sung syllables to note accents.
 - [Trace](src/Trace.jl) checks the links a writer wants to preserve and finds a recurring pitch and rhythm pattern in a vocal score. It does not judge emotional effect or infer poetic intent.

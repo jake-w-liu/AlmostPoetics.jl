@@ -1,0 +1,53 @@
+# What changes when the same line comes back?
+
+> 我替你關燈<br>
+> 門後那條鉛筆線<br>
+> 今天我比你大了<br>
+> 我替你關燈
+
+Replace 大 with 高. Now the pencil mark measures height. With 大, it can measure time. One possible reading is that the speaker has outlived the age of the person being addressed. The poem leaves that open.
+
+## A reproducible comparison
+
+Run `julia --startup-file=no --project=. examples/mandarin.jl`. The [example](../examples/mandarin.jl) holds the mood label fixed. Four binary features mark a domestic setting, physical height, calendar time and an explicit 我/你 pair. These are editorial choices. An independent reader might label the same lines differently.
+
+[The search](../src/Sequence.jl) scores distinct slots. [The draft exporter](../src/Review.jl) expands repetitions afterwards. For the example, A is the lamp, B the pencil mark and C the change in height or age. For each adjacent pair the diagnostic takes the absolute difference between its cosine distance and a target of 0.8, then averages over pairs. Lower means closer to the specified target.
+
+| C | Distinct A B C | Reading A B C A | Reading A C B A |
+|---|---:|---:|---:|
+| 大 | 0.2500 | 0.2667 | 0.2667 |
+| 高 | 0.2541 | 0.2388 | 0.2388 |
+
+Adding the return changes the ranking here. It is sensitive to the chosen target. On the grid below only 0.8 reverses the ranking.
+
+```julia
+include("examples/mandarin.jl")
+b, paths = drafts()
+winner(order, t) = argmin([jump_error(p, order, t) for p in paths])
+[t for t in 0.0:0.05:1.0 if winner(1:3,t) != winner([1,2,3,1],t)]
+```
+
+The stronger observation concerns the last two columns. They agree for **every** target when the line vectors stay fixed. Both orders traverse AB, BC and CA once, in opposite directions. Cosine distance is symmetric. Any order-independent average of the same function of those distances must tie. This argument covers the image-distance component only. Emotional targets that vary by position can distinguish the orders.
+
+## Research question
+
+**When a concrete image and a leap in time exchange places, does an unchanged closing line acquire a different meaning while the emotion remains continuous?**
+
+The paired orders keep the words, opening and closing identical. Both middle lines in this example have seven syllables. This makes the pair useful for testing a model that carries context across lines. The ranking reversal above supplies no evidence about reader preference.
+
+Prior work sets a high bar for a novelty claim.
+
+- 翟月琴 distinguishes several forms of return in modern Chinese verse and connects them to emotional experience in [回环新论](https://www.chinawriter.com.cn/n1/2020/0525/c432714-31722849.html). The first section treats opening and closing repetition directly.
+- [Compose Like Humans](https://chenmengdx.github.io/papers/IJCNN2020.pdf) addresses coherence and novelty in modern Chinese poetry generation. [SongRewriter](https://aclanthology.org/2023.findings-acl.814/) controls content and rhyme in Chinese lyrics.
+- [Micropoetry Meets Neurocognitive Poetics](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2021.737756/full) manipulates semantic cohesion and collects readers’ associations and ratings.
+- [Kameya, Miyamoto and Utsumi](https://escholarship.org/content/qt8h91t1nz/qt8h91t1nz.pdf) model reading in sequence. Their equations 6–8 track changes in semantic activation, and Table 3 compares model measures with aesthetic ratings for Japanese poetry. An order-sensitive model alone would be a weak claim.
+
+## Proposed test
+
+1. Commission or write a set of original Mandarin poems from several writers. Pair A B C A with A C B A. Keep B and C interchangeable in syntax and length. Have separate readers screen for fluency. Include matched endings with a different final line to estimate the effect of order alone.
+2. Randomly give each reader one version per poem. Ask them to paraphrase the final gesture before rating emotional continuity, surprise and liking separately. Use an independent opening-only group to establish the first reading of A. Blind the people coding interpretations to the poem version. Measure their agreement.
+3. Predefine the main outcome as the change in the probability of a specified reinterpretation across the two orders. Choose the coding categories with a pilot on different poems. Specify a meaningful effect size and plan sample size by simulation. Include reader and poem effects and report uncertainty. Check whether continuity stays within a prespecified tolerance.
+4. Compare a final-line-only baseline, the symmetric distance score and a model that updates its representation of A after each preceding line. Remove the history and the emotional features in separate comparisons. Freeze annotation rules and reserve whole writers for evaluation.
+5. Publish the permitted texts, edit histories, pronunciation decisions, annotation protocol and reproducible analysis. Include close readings of both successes and counterexamples. If reader interpretations stay unchanged, or the order effect is equally strong without the return, narrow the claim accordingly.
+
+The plausible contribution is a controlled test of reinterpretation at an unchanged line, with a known failure case for one common distance calculation. No reader study has been run. This targeted literature check does not establish priority. [Digital Scholarship in the Humanities](https://academic.oup.com/dsh/pages/about) is a possible venue for a study that contributes both a literary finding and an evaluated method.

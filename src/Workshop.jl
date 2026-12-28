@@ -3,11 +3,12 @@
 const fieldpattern = r"\{([a-z][a-z_0-9]*)\}"
 
 """Enumerate a bounded, reproducible phrase grammar. Each rule needs a
-slot, template and a label. Optional rhyme anchors are full English lines.
+slot, template and a label. Optional rhyme anchors are complete lines.
 Checks every generated pronunciation. A malformed entry cannot vanish as
 a rejected rhyme or meter, and an empty result for a rule is reported."""
 function variations(b::Brief,d::Lexicon,cfg::AbstractDict; limit::Int=10_000)
     check(limit>0,"positive expansion limit required")
+    checklanguage(b,language(d))
     fields=get(cfg,"words",nothing)
     rules=get(cfg,"rule",nothing)
     check(fields isa AbstractDict && rules isa Vector && !isempty(rules),
@@ -56,8 +57,7 @@ function variations(b::Brief,d::Lexicon,cfg::AbstractDict; limit::Int=10_000)
             push!(result,(slot=slot,label=label,scan=sc))
         end
         if length(result)==before
-            count = isnothing(b.counts) ? "$(b.lo)–$(b.hi)" : string(b.counts[slot])
-            throw(ArgumentError("rule $label has no new admissible lines in slot $slot ($count syllables, stress $(repr(b.stress[slot])))"))
+            throw(ArgumentError("rule $label has no new admissible lines in slot $slot ($(requirements(b,slot,language(d))))"))
         end
     end
     result
