@@ -6,7 +6,7 @@ export japaneseproposals, japaneselexicon, japaneseruby, germanlexicon, proposep
        returnassignment, linkretention, linkorders, linkassignment, linkskept, lexicon, mandarin, japanese, german, readings, scanline, tokenize, rhymekind, jump, readbrief, readpool, readmelody, buildmelody,
        compose, draftsearch, statistics, prefer!, scorecard, alignnotes, readlyrics, songreport,
        review, experiment, audit, variations, repeats, albumcheck, imagetrace, motifmatches,
-       returnplan, predecessors, returnedit, exchange, pairchanges, keptwindow, pairorders, returncontrast, readingprofile, relaylinks,
+       returnplan, predecessors, returnedit, exchange, pairchanges, keptwindow, linedepths, pairorders, returncontrast, readingprofile, relaylinks,
        runproject, verifyproject
 
 check(ok, msg) = ok || throw(ArgumentError(msg))

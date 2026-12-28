@@ -295,3 +295,144 @@ end
     end
     @test cases>500 && deeper>50
 end
+
+@testset "Copies and depths of the lines of a whole exchange" begin
+    # The text after the exchange, with a mark for its end in the last place.
+    newtext(plan,lines,a,b)=vcat(lines[exchange(plan,a,b)],0)
+    # How many places before i in the new text agree with the places before j in the source,
+    # counted directly. `nothing` if both walks reach the beginning together.
+    function agreement(new,lines,between,i,j)
+        n=length(lines)
+        follows(k)=isnothing(between) || k==n ? nothing : between[k]
+        d=0
+        while i-d>1 && j-d>1 && new[i-d-1]==lines[j-d-1] && follows(i-d-1)==follows(j-d-1)
+            d+=1
+        end
+        i-d==1 && j-d==1 ? nothing : d
+    end
+    atleast(d,k)=isnothing(d) || d>=k
+    # Everything that the description of linedepths promises, for one exchange.
+    function holds(plan,lines,a,b,between)
+        n=length(lines)
+        got=linedepths(plan,a,b;between)
+        got==linedepths(plan,b,a;between) || return false
+        new=newtext(plan,lines,a,b)
+        src=vcat(lines,0)
+        sort(got.copy)==collect(1:n+1) && got.copy[end]==n+1 || return false
+        all(i->new[i]==src[got.copy[i]],1:n+1) || return false
+        all(i->got.depth[i]==agreement(new,lines,between,i,got.copy[i]),1:n+1) || return false
+        start=min(first(AlmostPoetics.runof(plan,a)),first(AlmostPoetics.runof(plan,b)))
+        all(i->isnothing(got.depth[i])==(i<start),1:n+1) || return false
+        minimum(d for d in got.depth if !isnothing(d))==keptwindow(plan,a,b;between)-1 || return false
+        # No equal line of the source agrees further back than the copy, among the lines that follow the same entry.
+        for i in 1:n, j in 1:n
+            lines[j]==new[i] || continue
+            other=agreement(new,lines,between,i,j)
+            isnothing(other) && (isnothing(got.depth[i]) || return false)
+            isnothing(got.depth[i]) || isnothing(other) || other<=got.depth[i] || return false
+        end
+        true
+    end
+    # A B A C A D E A with B and C exchanged: A C A B A D E A.
+    y=[1,2,1,3,1,4,5,1]
+    q=returnplan(y)
+    @test linedepths(q,2,4)==(;copy=[1,4,5,2,3,6,7,8,9],depth=[nothing,1,2,1,2,1,2,3,4])
+    @test holds(q,y,2,4,nothing)
+    # X A p B Y X A q B Y: two lines agree on either side, so no line has a depth below 2.
+    x=[1,2,7,3,4,1,2,8,3,4]
+    p=returnplan(x)
+    @test linedepths(p,3,8)==(;copy=[1,2,8,9,10,6,7,3,4,5,11],depth=[nothing,nothing,2,3,4,2,3,2,3,4,2])
+    @test linedepths(p,8,3)==linedepths(p,3,8) && holds(p,x,3,8,nothing)
+    # A break that only one of the runs has before it leaves its first line without an agreeing neighbor.
+    @test linedepths(p,3,8;between=[0,1,0,0,0,0,0,0,0]).depth[3]==0
+    @test linedepths(p,3,8;between=[0,1,0,0,0,0,1,0,0]).depth==[nothing,nothing,2,3,4,2,3,2,3,4,2]
+    @test linedepths(p,3,8;between=[1,0,0,0,0,0,0,0,0]).depth==[nothing,nothing,1,2,3,2,3,1,2,3,2]
+    # The line behind the first run is compared with the last line, which follows the same run in the source.
+    z=[9,1,2,9,3,4,9]
+    @test linedepths(returnplan(z),2,5)==(;copy=[1,5,6,7,2,3,4,8],depth=[nothing,1,2,3,1,2,3,1])
+    # A break before only one of the runs counts with the first line of that run.
+    @test linedepths(returnplan(z),2,5;between=[0,0,0,1,0,0])==(;copy=[1,5,6,7,2,3,4,8],depth=[nothing,0,1,2,0,1,2,1])
+    # A break behind only one of the runs: the lines behind them no longer agree, and each is its own copy.
+    @test linedepths(returnplan(z),2,5;between=[0,0,1,0,0,0])==(;copy=[1,5,6,4,2,3,7,8],depth=[nothing,1,2,0,1,2,0,1])
+    @test all(m->holds(returnplan(z),z,2,5,m),(nothing,[0,0,0,1,0,0],[0,0,1,0,0,0]))
+    @test_throws ArgumentError linedepths(p,3,3)
+    @test_throws ArgumentError linedepths(p,1,8)
+    @test_throws ArgumentError linedepths(p,0,8)
+    @test_throws ArgumentError linedepths(p,3,8;between=[0,0,0])
+    @test_throws ArgumentError linedepths(p,3,8;between=[0,0,0,0,missing,0,0,0,0])
+    @test_throws ArgumentError linedepths(p,3,8;between=0)
+    # A score that reads k lines back: the line, the entry before it and the k lines before that.
+    function reads(new,lines,between,i,j,k)
+        n=length(lines)
+        follows(m)=isnothing(between) || m==n ? nothing : between[m]
+        ([i-m>=1 ? (new[i-m],follows(i-m)) : nothing for m in 1:k],new[i])==
+            ([j-m>=1 ? (lines[j-m],follows(j-m)) : nothing for m in 1:k],vcat(lines,0)[j])
+    end
+    function blind(plan,lines,a,b,between)
+        n=length(lines)
+        got=linedepths(plan,a,b;between)
+        new=newtext(plan,lines,a,b)
+        all(reads(new,lines,between,i,got.copy[i],k)==atleast(got.depth[i],k) for i in 1:n+1, k in 0:n)
+    end
+    @test blind(q,y,2,4,nothing) && blind(p,x,3,8,nothing) && blind(p,x,3,8,[1,0,0,0,0,0,0,0,0])
+    # Every pattern of equal lines through nine positions, with every pair of runs of one group.
+    # Through seven positions also with every choice of breaks between the lines.
+    function patterns(visit,n)
+        t=ones(Int,n)
+        function fill(i,most)
+            i>n && return visit(t)
+            for v in 1:most+1
+                t[i]=v
+                fill(i+1,max(most,v))
+            end
+        end
+        fill(2,1)
+    end
+    pairs=shallow=0
+    for n in 3:9
+        patterns(n) do t
+            plan=returnplan(t)
+            plan.count==1 && return
+            for g in plan.groups, i in eachindex(g), j in i+1:length(g)
+                a,b=first(g[i]),last(g[j])
+                @test holds(plan,t,a,b,nothing) && blind(plan,t,a,b,nothing)
+                pairs+=1
+                shallow+=count(==(1),linedepths(plan,a,b).depth)
+                n<=7 || continue
+                for mask in 0:2^(n-1)-1
+                    marks=[(mask>>k)&1 for k in 0:n-2]
+                    @test holds(plan,t,a,b,marks) && blind(plan,t,a,b,marks)
+                end
+            end
+        end
+    end
+    @test pairs==1005 && shallow>pairs
+    # Longer texts over few lines, so that long stretches repeat, as in the test of keptwindow.
+    state=UInt64(184)
+    function pick(k)
+        state=state*0x5851f42d4c957f2d+0x14057b7ef767814f
+        1+Int((state>>33)%UInt64(k))
+    end
+    cases=0
+    for trial in 1:3000
+        period=pick(4)+1
+        n=5+pick(20)
+        t=[1+(i-1)%period for i in 1:n]
+        pick(3)==1 && (t[pick(n)]=pick(period))
+        fresh=100
+        for _ in 1:1+pick(4)
+            i=1+pick(n-2)
+            for k in i:min(n-1,i+pick(3)-1)
+                t[k]=(fresh+=1)
+            end
+        end
+        marks=pick(2)==1 ? nothing : [pick(4)==1 ? 1 : 0 for _ in 1:n-1]
+        plan=returnplan(t)
+        for g in plan.groups, i in eachindex(g), j in i+1:length(g)
+            a,b=last(g[i]),first(g[j])
+            @test holds(plan,t,a,b,marks) && blind(plan,t,a,b,marks)
+            cases+=1
+        end
+    end
+    @test cases>500
+end

@@ -203,6 +203,69 @@ function keptwindow(p::ReturnPlan,a::Int,b::Int;between=nothing)
 end
 
 """
+    linedepths(plan, a, b; between=nothing)
+
+Exchange the two runs that contain positions `a` and `b` as wholes, and compare
+each line of the new text with a copy of the same line in the source. Both runs
+must belong to one group.
+
+A line that moved is its own copy at its old position. Behind the two runs the
+lines agree for some distance, and there the copy of a line behind one run is
+the equal line behind the other run, which follows the same run in the source.
+Every other line is its own copy. Each position of the source is the copy of
+exactly one position of the new text.
+
+Returns `(;copy, depth)` with one entry for each position and a last entry for
+the end of the text, whose copy is the end of the source. `depth[i]` counts the
+lines directly before position `i` of the new text that equal the lines
+directly before `copy[i]` in the source. It is `nothing` where the whole
+preceding text is the same, as it is before the first run. A score that adds
+one term per line and reads `k` lines back gives a line of depth `k` or more
+the term of its copy, so only lines of smaller depth can change its value.
+The smallest depth is `keptwindow(plan, a, b; between) - 1`.
+
+`between[i]` may name what stands between positions `i` and `i+1`, such as a
+stanza break. It keeps its place when lines move, and the lines on its two
+sides agree only if it agrees as well. The entry before a line counts with that
+line, so a line whose copy follows a different entry has depth 0.
+"""
+function linedepths(p::ReturnPlan,a::Int,b::Int;between=nothing)
+    r,s = runof(p,a),runof(p,b)
+    check(r!=s,"positions $a and $b lie in the same run")
+    check(p.groupat[last(r)+1]==p.groupat[last(s)+1],"positions $a and $b lie in different groups")
+    first(r)>first(s) && ((r,s) = (s,r))
+    n = length(p.lines)
+    if !isnothing(between)
+        check(between isa AbstractVector && length(between)==n-1 && !any(ismissing,between),
+              "provide one nonmissing entry between each two neighboring lines")
+        Base.require_one_based_indexing(between)
+    end
+    # What follows position i of the new text and position j of the source. Nothing follows the last line,
+    # and the two are compared there only for the end of the text, where i and j are both n.
+    same(i,j) = isnothing(between) || (i==n)==(j==n) && (i==n || between[i]==between[j])
+    order = collect(1:n)
+    for k in eachindex(r)
+        order[r[k]],order[s[k]] = s[k],r[k]
+    end
+    from = copy(order)
+    for t in 1:n                                   # the lines behind the two runs, as far as they agree
+        u,v = last(r)+t,last(s)+t
+        (u<first(s) && v<=n && p.lines[u]==p.lines[v] && same(u-1,v-1)) || break
+        from[u],from[v] = v,u
+    end
+    push!(from,n+1)
+    depth = Vector{Union{Nothing,Int}}(nothing,n+1)
+    for i in first(r):n+1
+        j,d = from[i],0
+        while i-d>1 && j-d>1 && p.lines[order[i-d-1]]==p.lines[j-d-1] && same(i-d-1,j-d-1)
+            d += 1
+        end
+        depth[i] = (i-d==1 && j-d==1) ? nothing : d
+    end
+    (;copy=from,depth)
+end
+
+"""
     pairorders(lines)
 
 Count the distinct sequences that share the first line, the last line and all

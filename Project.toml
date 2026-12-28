@@ -1,6 +1,6 @@
 name = "AlmostPoetics"
 uuid = "1d87ab6c-c599-41ca-9e10-c31b7633801f"
-version = "0.7.2"
+version = "0.7.3"
 
 [deps]
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
