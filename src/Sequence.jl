@@ -95,6 +95,7 @@ function readpool(io::IO, d::Lexicon; choices=Dict())
     out = Candidate[]
     ids = Set{String}()
     for (i,line) in enumerate(eachline(io))
+        check(!occursin('\r',line),"embedded carriage return in TSV row $(i+1)")
         isempty(strip(line)) && continue
         parts = strip.(split(line,'\t'))
         check(length(parts)==9 && all(!isempty,parts),"TSV row $(i+1) needs nine nonempty fields")

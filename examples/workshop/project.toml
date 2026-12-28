@@ -1,0 +1,11 @@
+format = 1
+language = "mandarin"
+manuscript = "lines.txt"
+labels = "count"
+edit = [3, 4]
+
+[preferred]
+"門" = "men2"
+"口" = "kou3"
+"紙" = "zhi3"
+"雨" = "yu3"

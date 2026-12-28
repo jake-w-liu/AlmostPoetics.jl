@@ -1,10 +1,20 @@
 # AlmostPoetics.jl
 
-Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. German uses an explicit pronunciation table. AlmostPoetics uses Julia 1.13 or newer and the TOML standard library. Run the tests from this folder with the current Julia release.
+Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. German uses an explicit pronunciation table. AlmostPoetics uses Julia 1.13 or newer and the SHA and TOML standard libraries. Run the tests from this folder with the current Julia release.
 
 ```sh
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 ```
+
+## Check a manuscript
+
+From the package root, validate the [Traditional Chinese project](examples/workshop/project.toml) in memory.
+
+```sh
+julia --startup-file=no --project=. bin/poetics.jl check examples/workshop/project.toml
+```
+
+The [project guide](docs/projects.md) describes how to save a result, verify every exported file, provide different readings for the same word, score a manuscript against a melody, and rank drafts. In Julia, use `runproject(path)`, `runproject(path; output=directory)` and `verifyproject(path, directory)`.
 
 [Package metadata](Project.toml) · [Tests](test/runtests.jl)
 

@@ -37,8 +37,12 @@ as overlay=Dict("行"=>["hang2","xing2"]) sets the complete local list for 行.
 Only spellings in the bundled syllable inventory are accepted.
 """
 function mandarin(; overlay::AbstractDict=Dict())
-    d = Lexicon{:mandarin}()
     groups = TOML.parsefile(joinpath(@__DIR__, "..", "data", "mandarin.toml"))
+    mandarinlexicon(groups,overlay)
+end
+
+function mandarinlexicon(groups,overlay)
+    d = Lexicon{:mandarin}()
     for (codes, chars) in groups
         entries = mandarinreading.(split(codes))
         for c in chars
