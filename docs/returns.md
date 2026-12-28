@@ -54,4 +54,14 @@ The plausible contribution is a controlled test of reinterpretation at an unchan
 
 ## A stricter comparison
 
-The [refrain analysis](languages.md) for the Journal of Computational Literary Studies project fixes the ordered pair counts and every repeated line at its original positions. The reversed cycle above does not meet those conditions. Use the [worked example](../examples/returns.jl) to find an admissible alternative or show why none exists. A change in the text alone does not establish an effect on readers.
+The [refrain analysis](languages.md) fixes the ordered pair counts and every repeated line at its original positions. The reversed cycle above does not meet those conditions. Use the [worked example](../examples/returns.jl) to find an admissible alternative or show why none exists. A change in the text alone does not establish an effect on readers.
+
+## Joint edits
+
+[Run the English example](../examples/linked.jl). Each pair in `returnassignment(plan, [5=>8,7=>2])` names a return and the original position of its requested predecessor. A successful result gives an index order, the minimum number of changed positions, and exact counts of completions and minimizing orders. Incompatible donor assignments return `nothing`. Read the edit with `lines[result.order]`.
+
+`linkretention(plan, [(2,4),(6,8)])` treats the two pairs as undirected links between positions. Its exact fractions give the chance that a link remains at each location under a uniform random legal order. A different pair of rhyming lines may fill the same place. Independent sampling is available as a diagnostic. It ignores correlations and can assign an impossible combination.
+
+`linkorders(plan, links; budget=250_000)` enforces the entire link graph. The result includes the number of surviving orders, minimum costs for each possible **alternative** lead-in keyed by (return, source), and one cheapest witness changing a lead-in if it exists. A missing key rules out the alternative. Budget exhaustion raises an error. This search has factorial worst-case cost. Use `linkretention` for expected losses without enumeration.
+
+For a separate exhaustive audit on small alphabets, run `julia --project=. benchmark/relations.jl`. It tests all equality patterns through eight positions and additional constructed cases by enumerating singleton permutations.

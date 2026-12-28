@@ -1,0 +1,2 @@
+# The SHA-256 check covers exact bytes, including line endings.
+dictionary.tsv text eol=lf

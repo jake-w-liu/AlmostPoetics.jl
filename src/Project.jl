@@ -1,6 +1,6 @@
 # A project is declarative. Resolve all inputs from its directory once and hash
 # the bytes actually parsed. No executable content or user-supplied output names.
-const projectfields = Set(split("format language manuscript dictionary overlay preferred readings labels edit brief melody pool pool_readings top beam budget"))
+const projectfields = Set(split("format language provider manuscript dictionary overlay preferred readings labels edit brief melody pool pool_readings top beam budget"))
 const projectlanguages = ("english","mandarin","japanese","german")
 
 function projecttext(path, role, hashes)
@@ -25,7 +25,11 @@ function projectinputs(filename)
             ("pool_readings","pool"),("top","pool"),("beam","pool"),("budget","pool"))
         check(!haskey(raw,field) || haskey(raw,required),"$field requires $required")
     end
-    check(!(lang in ("english","german")) || haskey(raw,"dictionary"),"supply a $lang dictionary")
+    if haskey(raw,"provider")
+        check((lang,raw["provider"]) in (("german","ipa-dict"),("japanese","unidic")),
+              "expected ipa-dict for German or unidic for Japanese")
+    end
+    check(!(lang in ("english","german")) || haskey(raw,"provider") || haskey(raw,"dictionary"),"supply a $lang dictionary")
     check(lang!="mandarin" || !haskey(raw,"dictionary"),"Mandarin uses its built-in dictionary and an optional overlay")
     check(!haskey(raw,"overlay") || lang in ("english","mandarin"),"overlay requires English or Mandarin")
     inputs=Dict{String,String}()
@@ -38,9 +42,15 @@ function projectinputs(filename)
     raw,inputs,hashes
 end
 
-function projectlexicon(raw,inputs,hashes)
+function projectlexicon(raw,inputs,hashes,files,info)
     lang=raw["language"]
-    d = if lang=="mandarin"
+    d = if haskey(raw,"provider")
+        p=providerresult(raw,inputs,hashes)
+        files["dictionary.txt"]=p.dictionary
+        files["proposals.tsv"]=p.report
+        info["provider"]=p.provider
+        p.lexicon
+    elseif lang=="mandarin"
         path=joinpath(@__DIR__,"..","data","mandarin.toml")
         groups=TOML.parse(projecttext(path,"mandarin",hashes))
         mandarinlexicon(groups,TOML.parse(get(inputs,"overlay","")))
@@ -157,11 +167,11 @@ function manuscriptfiles!(files,raw,lines,scans)
 end
 
 function projectoutputs(raw,inputs,hashes)
-    d=projectlexicon(raw,inputs,hashes)
     files=Dict{String,String}()
     scans=nothing
     info=Dict{String,Any}("format"=>1,"language"=>raw["language"],"julia"=>string(VERSION),
                           "package"=>string(pkgversion(@__MODULE__)),"inputs"=>hashes)
+    d=projectlexicon(raw,inputs,hashes,files,info)
     if haskey(inputs,"manuscript")
         lines=readlyrics(IOBuffer(inputs["manuscript"]))
         scans=projectscans(d,lines,projectchoices(raw,"readings"))

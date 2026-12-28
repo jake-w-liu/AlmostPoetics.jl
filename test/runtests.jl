@@ -7,6 +7,10 @@ using Test, AlmostPoetics
     include("returns.jl")
     include("readings.jl")
     include("project.jl")
+    include("german_data.jl")
+    include("japanese_data.jl")
+    include("providers.jl")
+    include("relations.jl")
     include("search.jl")
     @testset "Pronunciation and imagery" begin
         d = lexicon(IOBuffer("turn T ER1 N\nburn B ER1 N\nthe DH AH0"))

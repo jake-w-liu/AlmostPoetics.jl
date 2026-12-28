@@ -1,10 +1,14 @@
 # AlmostPoetics.jl
 
-Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. German uses an explicit pronunciation table. AlmostPoetics uses Julia 1.13 or newer and the SHA and TOML standard libraries. Run the tests from this folder with the current Julia release.
+Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. Use [German lexical readings](docs/german.md) offline or the [optional Japanese reader](docs/japanese.md) with editable overrides. AlmostPoetics uses Julia 1.13 or newer and the SHA and TOML standard libraries. Run the tests from this folder with the current Julia release.
 
 ```sh
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 ```
+
+## Can a line move without losing its rhyme?
+
+Run `julia --project=. examples/linked.jl` to compare two English readings. A single exchange before a repeated line costs two changed positions. Its rhyme partner must also move, bringing the cost to four. See [joint edits](docs/returns.md#joint-edits) for exact counts, alternatives and search limits.
 
 ## Check a manuscript
 

@@ -12,7 +12,7 @@ For a ranked draft, `readingprofile(brief,path)` reports adjacent jumps and abso
 
 ## German
 
-Give one word per row, one syllable per field and an editorial rhyme key after the bar. Mark stress with 0, 1 or 2 as in English. Capitalization is ignored. The reader supplies all pronunciations. Exact rhyme and stress alignment are supported. Use one entry per pronunciation and select ambiguous readings by token index or numbered transcription.
+Use [germanlexicon](german.md) for offline proposals. For an editorial dictionary, give one word per row, one syllable per field and an editorial rhyme key after the bar. Mark stress with 0, 1 or 2 as in English. Capitalization is ignored. Exact rhyme and stress alignment are supported. Use one entry per pronunciation and select ambiguous readings by token index or numbered transcription.
 
 ```julia
 using AlmostPoetics
@@ -22,7 +22,7 @@ scanline(de,"Das Fenster").count  # 3
 
 ## Japanese
 
-Use full-width kana or give a spelling and a kana reading per dictionary row. A segment ends at whitespace or punctuation. Explicit readings take precedence over implicit kana in both lookup and scanning. For unspaced kanji text provide a reading for the whole segment. Use the intended spoken form for particles. There is no automatic word segmentation, kanji disambiguation or pitch accent model.
+Use [japaneseproposals](japanese.md) to propose readings with a pinned local copy of UniDic. Use `japaneseruby` for explicit source glosses. In the manual mode, use full-width kana or give a spelling and a kana reading per dictionary row. A segment ends at whitespace or punctuation. Explicit readings take precedence over implicit kana in both lookup and scanning. For unspaced kanji text provide a reading for the whole segment. Use the intended spoken form for particles. The manual mode uses no automatic segmentation. Neither mode infers pitch accent.
 
 ```julia
 using AlmostPoetics

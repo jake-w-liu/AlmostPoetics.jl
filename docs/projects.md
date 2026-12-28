@@ -39,7 +39,8 @@ end
 | `format` | Integer 1. Unknown keys fail validation. |
 | `language` | `english`, `mandarin`, `japanese` or `german`. |
 | `manuscript` | One line per lyric, in reading order. Empty lines, Markdown headings and square-bracket section markers are skipped. Other lines lose surrounding whitespace. All indexes refer to these retained lines starting at 1. Use spaces inside lines. |
-| `dictionary` | Required for English and German. Optional Japanese readings. Omit for Mandarin. |
+| `dictionary` | Required for English and for manual German. Optional overrides for German proposals and Japanese. Omit for Mandarin. |
+| `provider` | Optional. Use `ipa-dict` for German or `unidic` for Japanese. |
 | `overlay` | Optional CMU-style replacement dictionary in English, or a Mandarin TOML table mapping characters to arrays of numbered readings. |
 | `preferred` | A table of spellings and default pronunciations. It narrows the available readings for both the pool and manuscript. Leave a word out if it changes pronunciation in the text. |
 | `readings` | Tables indexed by manuscript line, then token. Choose a pronunciation by its one-based dictionary index or its exact string. |
@@ -64,7 +65,7 @@ readings.2.1 = "hang2"
 
 The return analysis uses literal text identities, so both occurrences stay fixed. The input reader reports unresolved words and ambiguous token positions before exporting. A project with only a pool does not produce a manuscript analysis. When both are supplied the manuscript and ranked drafts are scored independently. Reordering the manuscript is an editorial operation. The optional score describes the original manuscript. To check an edit against notes, use it as the manuscript and adjust any position-specific readings.
 
-Consult the [language guide](languages.md) and [Mandarin pronunciation guide](mandarin.md). Japanese needs explicit readings for unspaced segments containing kanji. German needs explicit syllables, stress and a rhyme key. English dictionaries must contain syllabic CMU entries. The library also supports logging unpitched entries at import.
+Consult the [language guide](languages.md) and [Mandarin pronunciation guide](mandarin.md).
 
 ## Interpreting a result
 
@@ -90,3 +91,15 @@ Edit `notes.tsv` to change the tune, `words.txt` to change a reading, `brief.tom
 In `run.toml`, `search.attempts` counts extensions tried after the per-line checks, including rejected links. `search.completed` counts valid complete drafts reached before choosing the requested number. `search.pruned` tells you whether a finite beam width discarded any unfinished draft. When true, a better continuation may have been missed. A beam that discards only complete drafts when limiting the report needs no such warning. An output from an older checkout without these fields cannot pass byte verification with this checkout. Keep the source revision with the project.
 
 For an exhaustive ranking in Julia use `r = draftsearch(brief, pool; beam=nothing, top=3, budget=250_000)`. Inspect `r.attempts`, `r.completed`, `r.pruned` and `r.paths`. `compose` returns the paths only. The Julia API defaults to no attempt limit. Exact search visits candidates by ID at each slot, breaking ties by traversal order. A finite beam visits retained prefixes by increasing loss, breaking ties stably. The rankings can therefore differ in the order of equal losses. The exact search keeps a working prefix and a bounded set of best drafts in addition to the input and per-line scores. Its time cost can still grow exponentially. Use [the search benchmark](../benchmark/search.jl) to measure both modes locally.
+
+## Prepare readings
+
+For a German project use `language = "german"` and `provider = "ipa-dict"`. For Japanese use `language = "japanese"` and `provider = "unidic"` after running `sh data/japanese/install.sh`. Both use local data. Add `format = 1` and `manuscript = "lines.txt"`. From the package directory, run
+
+```sh
+julia --project=. bin/poetics.jl propose project.toml review
+```
+
+The new directory holds an editable `dictionary.txt` and `proposals.tsv`. The report numbers manuscript lines before pool entries in their original order. Proposals include unknowns and precede the application of preferred and per-token choices. For Japanese, one unknown context withholds that segment from the dictionary even if the report lists a proposed reading elsewhere. An explicit dictionary takes precedence.
+
+To freeze the pronunciations, remove `provider`, set `dictionary = "review/dictionary.txt"` and supply missing decisions. Multiple readings still require choices. Run `check` or `run` to validate the complete project. With a provider enabled, `run` and `verify` include the same two files and the provider identity.
