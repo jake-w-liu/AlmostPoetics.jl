@@ -121,6 +121,14 @@ end
         @test got==want>=returnplan(x).count
     end
     @test cases==1092 && larger>50
+    # A passage that returns line by line adds no order, however long it is.
+    @test pairorders(vcat(9001,1:300,9002,1:300,9003))==1
+    @test pairorders(vcat(9001,1:40,9002,1:40,9003,9002,9004))==2
+    @test pairorders(vcat(9001,1:30,9002,9003,1:30,9002,9004,1:30,9005))==2
+    x=[1,2,3,1,2,4,1,2,5,3,1,2]
+    @test pairorders(x)==6 && returnplan(x).count==1
+    y=[1,2,3,1,2,4,1,2,3]
+    @test pairorders(y)==count(z->z[1]==y[1] && z[end]==y[end] && pairs(z)==pairs(y),arrangements(y))
     @test_throws ArgumentError pairorders(Int[])
 end
 

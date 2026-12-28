@@ -174,6 +174,10 @@ one labeled edge between two repeated lines. The sequences are the Eulerian trai
 of this graph from the first line to the last. The count follows from the number
 of spanning trees toward one vertex and the factorials of the out-degrees. Equal
 neighbors without a passage between them cannot be told apart and are divided out.
+
+A repeated line that is always followed by the same repeated line has no choice
+in a tree. It is merged with that line before the trees are counted, so a passage
+that returns line by line adds no work beyond its length.
 """
 function pairorders(lines::AbstractVector)
     p = returnplan(lines)
@@ -203,18 +207,43 @@ function pairorders(lines::AbstractVector)
     for s in 1:v
         total *= factorial(big(sum(arcs[s,:])-1))
     end
-    # Spanning trees toward the first vertex: the determinant of the Laplacian
-    # without its first row and column, by fraction-free elimination.
-    m = BigInt[(s==t ? sum(arcs[s,:])-arcs[s,s] : -arcs[s,t]) for s in 2:v, t in 2:v]
+    # Spanning trees toward the first vertex. A vertex whose arcs all lead to one
+    # other vertex takes one of them in every tree, so it is merged into that
+    # vertex first. A passage that a text repeats line by line then costs nothing.
+    for s in 1:v
+        arcs[s,s] = 0
+    end
+    alive = trues(v)
+    queue = collect(2:v)
+    while !isempty(queue)
+        s = pop!(queue)
+        alive[s] || continue
+        targets = findall(!iszero,@view arcs[s,:])
+        length(targets)==1 || continue
+        t = only(targets)
+        total *= arcs[s,t]
+        alive[s] = false
+        arcs[s,t] = 0
+        for r in findall(!iszero,@view arcs[:,s])
+            r==t || (arcs[r,t] += arcs[r,s])
+            arcs[r,s] = 0
+            r==1 || push!(queue,r)
+        end
+    end
+    # The rest is the determinant of the Laplacian without the row and column of
+    # the first vertex, by fraction-free elimination.
+    rest = [s for s in 2:v if alive[s]]
+    w = length(rest)
+    m = BigInt[(s==t ? sum(@view arcs[s,:]) : -arcs[s,t]) for s in rest, t in rest]
     last = big(1)
-    for k in 1:v-1
-        pivot = findfirst(!iszero,m[k:end,k])
+    for k in 1:w
+        pivot = findfirst(i->!iszero(m[i,k]),k:w)
         isnothing(pivot) && return big(0)
         if pivot>1
             m[[k,k+pivot-1],:] = m[[k+pivot-1,k],:]
             total = -total
         end
-        for i in k+1:v-1, j in k+1:v-1
+        for i in k+1:w, j in k+1:w
             m[i,j] = div(m[i,j]*m[k,k]-m[i,k]*m[k,j],last)
         end
         last = m[k,k]
