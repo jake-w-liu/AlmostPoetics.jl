@@ -49,7 +49,8 @@ end
 | `melody` | Optional melody TSV for the brief. A repeated slot must keep the same words and pronunciation. |
 | `pool` | Annotated candidate TSV. Requires a brief. Either a pool or a manuscript is required. |
 | `pool_readings` | Like `readings`, keyed by candidate ID and then token index. |
-| `top`, `beam` | Number of drafts requested and beam width. Defaults are 3 and 128. Use positive integers with top at most beam. A finite beam may prune a solution. |
+| `top`, `beam` | Number of drafts requested and beam width. Defaults are 3 and 128. Use positive integers with top at most beam, or `beam = "all"` for exhaustive search. A finite beam may prune a solution. |
+| `budget` | Positive integer limiting attempts to extend a draft. Project files default to 250,000 attempts with `beam = "all"` and unlimited attempts with a finite beam. Exhaustion fails the run before publication. |
 
 For example, a manuscript with two one-character lines containing 行 can specify different readings.
 
@@ -74,3 +75,18 @@ Consult the [language guide](languages.md) and [Mandarin pronunciation guide](ma
 - For a brief with a pool, inspect the drafts, per-line analyses, score tables and summary together. An invalid manuscript prevents the whole run. Outputs are held in memory, so process one work at a time for large collections.
 
 The package can test constraints and suggest alternatives within supplied material. Selecting imagery, editing spoken phrasing and evaluating a reader's response remain separate decisions.
+
+## Ranking lyrics against a tune
+
+The [English example](../examples/ranking/project.toml) starts with a written melody. Run it from the package root using a new output directory.
+
+```sh
+julia --startup-file=no --project=. bin/poetics.jl run examples/ranking/project.toml result
+julia --startup-file=no --project=. bin/poetics.jl verify examples/ranking/project.toml result
+```
+
+Edit `notes.tsv` to change the tune, `words.txt` to change a reading, `brief.toml` to change the editorial targets and `pool.tsv` to change the lines. Each of three slots has two candidates. The return of slot 1 reuses its line. The held syllable in the opening consumes a second note. The example reaches all eight drafts in 14 attempts and saves three scores. Line repetition, required predecessors and rhyme can reduce the number of legal combinations in a different pool.
+
+In `run.toml`, `search.attempts` counts extensions tried after the per-line checks, including rejected links. `search.completed` counts valid complete drafts reached before choosing the requested number. `search.pruned` tells you whether a finite beam width discarded any unfinished draft. When true, a better continuation may have been missed. A beam that discards only complete drafts when limiting the report needs no such warning. An output from an older checkout without these fields cannot pass byte verification with this checkout. Keep the source revision with the project.
+
+For an exhaustive ranking in Julia use `r = draftsearch(brief, pool; beam=nothing, top=3, budget=250_000)`. Inspect `r.attempts`, `r.completed`, `r.pruned` and `r.paths`. `compose` returns the paths only. The Julia API defaults to no attempt limit. Exact search visits candidates by ID at each slot, breaking ties by traversal order. A finite beam visits retained prefixes by increasing loss, breaking ties stably. The rankings can therefore differ in the order of equal losses. The exact search keeps a working prefix and a bounded set of best drafts in addition to the input and per-line scores. Its time cost can still grow exponentially. Use [the search benchmark](../benchmark/search.jl) to measure both modes locally.

@@ -93,6 +93,8 @@ phrase	slot	beat	duration	midi	syllable	stress
 
 Pass `melody = readmelody("melody.tsv")` to `readbrief(config; melody)`. Give the brief one scheme character per distinct lyric slot. Use `variations(brief, dict, grammar)` to expand the writer’s word lists and templates. Use `scorecard(stdout, brief, scans)` to check the selected lines and print the original pitches, beats and durations. The export marks continued syllables with `attack = 0`.
 
+Try [the complete English project](examples/ranking/project.toml) to rank eight lyric drafts against one tune. [The project guide](docs/projects.md#ranking-lyrics-against-a-tune) shows how to set a work limit, compare exhaustive search with beam search and tell whether the search discarded any partial drafts.
+
 For an annotated candidate table, `review(config, pool; melody)` ranks drafts before a manuscript exists. Add scans as a third positional argument to check a chosen manuscript. Supply either the distinct lines in slot order or all performed lines with their repeats. The ranking uses writer-supplied annotations. It cannot assess the sound of a tune.
 
 ### When only the syllable counts are known

@@ -1,0 +1,7 @@
+slot	id	text	image	mood	theme	abstraction	motif	reason
+1	dawn	At dawn	1,0,0	0.2	1	0.2	-	First light
+1	noon	At noon	1,0,0	0.6	0.7	0.2	-	Daylight
+2	button	a button blooms	0.2,1,0	0.6	1	0.4	mouth	A flower held shut
+2	kettle	the kettle sings	0,0,1	0.4	0.8	0.3	room	An empty kitchen
+3	tongue	beneath my tongue	0,0.3,1	0.8	1	0.2	mouth	An unspoken name
+3	door	behind the door	0.2,0.8,0	0.5	0.8	0.1	room	An unseen room

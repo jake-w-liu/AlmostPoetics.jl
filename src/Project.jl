@@ -1,6 +1,6 @@
 # A project is declarative. Resolve all inputs from its directory once and hash
 # the bytes actually parsed. No executable content or user-supplied output names.
-const projectfields = Set(split("format language manuscript dictionary overlay preferred readings labels edit brief melody pool pool_readings top beam"))
+const projectfields = Set(split("format language manuscript dictionary overlay preferred readings labels edit brief melody pool pool_readings top beam budget"))
 const projectlanguages = ("english","mandarin","japanese","german")
 
 function projecttext(path, role, hashes)
@@ -22,7 +22,7 @@ function projectinputs(filename)
     check(haskey(raw,"manuscript") || haskey(raw,"pool"),"supply a manuscript or candidate pool")
     for (field,required) in (("readings","manuscript"),("edit","manuscript"),
             ("labels","manuscript"),("pool","brief"),("melody","brief"),
-            ("pool_readings","pool"),("top","pool"),("beam","pool"))
+            ("pool_readings","pool"),("top","pool"),("beam","pool"),("budget","pool"))
         check(!haskey(raw,field) || haskey(raw,required),"$field requires $required")
     end
     check(!(lang in ("english","german")) || haskey(raw,"dictionary"),"supply a $lang dictionary")
@@ -175,8 +175,16 @@ function projectoutputs(raw,inputs,hashes)
         if haskey(inputs,"pool")
             pool=readpool(IOBuffer(inputs["pool"]),d;choices=projectchoices(raw,"pool_readings"))
             top,beam=get(raw,"top",3),get(raw,"beam",128)
-            check(top isa Int && beam isa Int && 0<top<=beam,"expected integer 0 < top <= beam")
-            merge!(files,review(config,pool,scans;top,beam,melody))
+            beam=="all" && (beam=nothing)
+            check(top isa Int && top>0 && (isnothing(beam) || (beam isa Int && top<=beam)),
+                  "expected positive integer top and beam >= top or beam = \"all\"")
+            budget = get(raw,"budget",isnothing(beam) ? 250_000 : nothing)
+            result = reviewrun(config,pool,scans;top,beam,melody,budget)
+            merge!(files,result.outputs)
+            stats = result.search
+            info["search"] = Dict{String,Any}("beam"=>something(beam,"all"),"top"=>top,
+                "attempts"=>stats.attempts,"completed"=>stats.completed,"pruned"=>stats.pruned)
+            isnothing(budget) || (info["search"]["budget"]=budget)
         else
             files["score.tsv"]=sprint(scorecard,readbrief(config;melody),scans)
         end

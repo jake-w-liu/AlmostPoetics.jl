@@ -3,7 +3,7 @@ module AlmostPoetics
 using TOML, SHA
 
 export lexicon, mandarin, japanese, german, readings, scanline, tokenize, rhymekind, jump, readbrief, readpool, readmelody, buildmelody,
-       compose, statistics, prefer!, scorecard, alignnotes, readlyrics, songreport,
+       compose, draftsearch, statistics, prefer!, scorecard, alignnotes, readlyrics, songreport,
        review, experiment, audit, variations, repeats, albumcheck, imagetrace, motifmatches,
        returnplan, predecessors, returnedit, returncontrast, readingprofile, relaylinks,
        runproject, verifyproject

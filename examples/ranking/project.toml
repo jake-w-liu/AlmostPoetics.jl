@@ -1,0 +1,9 @@
+format = 1
+language = "english"
+dictionary = "words.txt"
+melody = "notes.tsv"
+brief = "brief.toml"
+pool = "pool.tsv"
+beam = "all"
+budget = 1000
+top = 3

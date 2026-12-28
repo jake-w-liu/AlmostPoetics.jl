@@ -1,0 +1,8 @@
+title = "The Button"
+scheme = "..."
+rhyme = "none"
+semantic_jump = 0.72
+emotional_coherence = 0.85
+motif_recurrence = 0.5
+abstraction = 0.2
+arc = [[0.25], [0.55], [0.8]]

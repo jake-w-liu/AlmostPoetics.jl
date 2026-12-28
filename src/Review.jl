@@ -1,7 +1,9 @@
 """Rank drafts before a manuscript exists, or also check an existing manuscript.
 The optional melody controls both search and score export. Drafts follow performance
 order, while each analysis lists the unique lyric slots."""
-function review(config::AbstractDict,pool,scans=nothing;beam=128,top=3,melody=nothing)
+review(config::AbstractDict,pool,scans=nothing;kw...) = reviewrun(config,pool,scans;kw...).outputs
+
+function reviewrun(config,pool,scans;beam=128,top=3,melody=nothing,budget=nothing)
     brief = readbrief(config;melody)
     outputs = Dict{String,String}()
     if !isnothing(scans)
@@ -11,14 +13,15 @@ function review(config::AbstractDict,pool,scans=nothing;beam=128,top=3,melody=no
     end
     order = isnothing(melody) ? (1:length(brief.scheme)) : melody.slots
     listing=IOBuffer()
-    for (i,p) in enumerate(compose(brief,pool;beam,top))
+    search = draftsearch(brief,pool;beam,top,budget)
+    for (i,p) in enumerate(search.paths)
         println(listing,"Draft $i  ",statistics(brief,p))
         outputs["draft-$i.txt"] = join((p.lines[k].scan.text for k in order),"\n")*"\n"
         outputs["analysis-$i.tsv"] = sprint(songreport,brief,p)
         outputs["score-$i.tsv"] = sprint(scorecard,brief,[c.scan for c in p.lines])
     end
     outputs["summary.txt"]=String(take!(listing))
-    outputs
+    (;outputs,search)
 end
 
 """Controlled sweep on the supplied pool. Use allpaths=true only for small

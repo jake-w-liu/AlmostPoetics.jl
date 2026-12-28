@@ -179,8 +179,8 @@ end
 
 # Losses are tunable editing proxies. Unit weights for theme and transition,
 # up to two units for the emotional arc. Secondary controls have half weight.
-function increments(b,p,c)
-    emotion = sum(abs.(c.mood.-target(b,c.slot)))/length(c.mood)
+emotionerror(b,c) = sum(abs.(c.mood.-target(b,c.slot)))/length(c.mood)
+function increments(b,p,c,emotion=emotionerror(b,c))
     # readpool already normalized these vectors. Do not normalize in the inner loop.
     distance = isempty(p) ? b.target : clamp(1-sum(a*z for (a,z) in zip(last(p).image,c.image)),0.0,2.0)
     movement = abs(distance-b.target)
@@ -197,11 +197,14 @@ struct Path
     loss::Float64
 end
 Path() = Path(Candidate[],0.0,0,0.0)
+function nextscore(b,lines,base,hits,c,emotion)
+    x = increments(b,lines,c,emotion)
+    s = base+linecost(b,x)
+    n = hits+x.repeat
+    s,n,s+motifcost(b,n,c.slot)
+end
 function extend(b,p,c)
-    x = increments(b,p.lines,c)
-    s = p.base+linecost(b,x)
-    n = p.hits+x.repeat
-    Path([p.lines;c],s,n,s+motifcost(b,n,c.slot))
+    Path([p.lines;c],nextscore(b,p.lines,p.base,p.hits,c,emotionerror(b,c))...)
 end
 function checkdimensions(b,c,reference)
     check(length(c.mood)==length(first(b.arc)),"emotion dimension mismatch in $(c.id)")
@@ -233,30 +236,120 @@ function prepare(b,pool)
     end
     groups
 end
-"""Rank valid lyric paths by increasing loss. beam=nothing enumerates every
-feasible path and is intended for small pools. Finite beams can prune solutions.
-A failed search reports the first empty slot and whether pruning occurred."""
-function compose(b::Brief,pool; beam::Union{Nothing,Int}=128, top::Int=3)
-    check(top>0 && (isnothing(beam) || beam>=top), "need 0 < top <= beam")
-    paths = [Path()]
-    pruned = false
-    for (i,g) in enumerate(prepare(b,pool))
-        next = Path[]
-        for p in paths, c in g
-            follows(b,p.lines,c) && push!(next,extend(b,p,c))
-        end
-        check(!isempty(next), "no path at slot $i (earlier pruning=$pruned). Check rhyme, repetition or beam width")
-        if beam!==nothing || i==length(b.scheme)
-            sort!(next; by=p->p.loss, alg=Base.Sort.MergeSort)
-            if beam!==nothing && length(next)>beam
-                resize!(next,beam)
-                pruned = true
-            end
-        end
-        paths = next
-    end
-    first(paths,top)
+# A stable sort preserves traversal order on ties. Batch the sort so retention
+# stays bounded even for a wide slot. Once k paths are known, their worst loss
+# is an upper bound on the kth loss, even before the next batch is sorted.
+function keepbest!(paths,k)
+    sort!(paths;by=p->p.loss,alg=Base.Sort.MergeSort)
+    length(paths)>k && resize!(paths,k)
+    paths
 end
+
+function retain!(paths,k,cutoff,lines,c,base,hits,loss)
+    loss < cutoff || return cutoff
+    push!(paths,Path([lines;c],base,hits,loss))
+    if length(paths)==k || length(paths)-k>=k
+        keepbest!(paths,k)
+        return last(paths).loss
+    end
+    cutoff
+end
+
+function attempt(n,budget,i)
+    if !isnothing(budget) && n>=budget
+        throw(ArgumentError("lyric search budget of $budget attempts exhausted at slot $i"))
+    end
+    Base.Checked.checked_add(n,1)
+end
+
+function nochoice(i,pruned)
+    throw(ArgumentError("no path at slot $i (earlier pruning=$pruned). Check rhyme, repetition or beam width"))
+end
+
+# Iterate the search tree in ID order. Backtracking restores the exact prefix
+# sum from the stack instead of subtracting a cost and accumulating roundoff.
+function exactdrafts(b,groups,emotions,top,budget)
+    n = length(groups)
+    paths = Path[]
+    lines = Candidate[]
+    cursor,bases,hits = ones(Int,n),zeros(n),zeros(Int,n)
+    attempts = completed = deepest = 0
+    cutoff = Inf
+    i = 1
+    while i>0
+        j = cursor[i]
+        if j>length(groups[i])
+            cursor[i] = 1
+            i -= 1
+            i>0 && pop!(lines)
+            continue
+        end
+        cursor[i] += 1
+        attempts = attempt(attempts,budget,i)
+        c = groups[i][j]
+        follows(b,lines,c) || continue
+        deepest = max(deepest,i)
+        base,h,loss = nextscore(b,lines,bases[i],hits[i],c,emotions[i][j])
+        if i==n
+            completed += 1
+            cutoff = retain!(paths,top,cutoff,lines,c,base,h,loss)
+        else
+            push!(lines,c)
+            i += 1
+            bases[i],hits[i] = base,h
+        end
+    end
+    isempty(paths) && nochoice(deepest+1,false)
+    (;paths=keepbest!(paths,top),attempts,completed,pruned=false)
+end
+
+"""
+    draftsearch(brief, pool; beam=128, top=3, budget=nothing)
+
+Rank valid lyric paths and return a named tuple. 'paths' contains at most top
+drafts, 'attempts' counts candidate extensions tried after per-line filtering,
+'completed' counts complete drafts reached, and 'pruned' records whether an
+unfinished prefix was discarded for beam width. Trimming the final report alone
+is never pruning. Equal losses keep traversal order.
+
+Use beam=nothing for exhaustive search in candidate ID order. Running time can
+grow exponentially. A positive budget bounds attempts in either mode and throws
+on exhaustion, without returning partial results.
+"""
+function draftsearch(b::Brief,pool;beam::Union{Nothing,Int}=128,top::Int=3,budget=nothing)
+    check(top>0 && (isnothing(beam) || beam>=top),"need 0 < top <= beam")
+    check(isnothing(budget) || (budget isa Int && budget>0),"expected a positive integer search budget")
+    groups = prepare(b,pool)
+    emotions = [[emotionerror(b,c) for c in group] for group in groups]
+    isnothing(beam) && return exactdrafts(b,groups,emotions,top,budget)
+    paths = [Path()]
+    attempts = completed = 0
+    pruned = false
+    for (i,g) in enumerate(groups)
+        final = i==length(groups)
+        cap = final ? top : beam
+        next = Path[]
+        cutoff = Inf
+        accepted = 0
+        for p in paths, (j,c) in enumerate(g)
+            attempts = attempt(attempts,budget,i)
+            follows(b,p.lines,c) || continue
+            accepted += 1
+            score = nextscore(b,p.lines,p.base,p.hits,c,emotions[i][j])
+            cutoff = retain!(next,cap,cutoff,p.lines,c,score...)
+        end
+        isempty(next) && nochoice(i,pruned)
+        pruned |= !final && accepted>beam
+        final && (completed=accepted)
+        paths = keepbest!(next,cap)
+    end
+    (;paths,attempts,completed,pruned)
+end
+
+"""Return just the ranked paths from draftsearch. With beam=nothing the
+search is exhaustive. A finite beam can prune solutions before the last slot."""
+compose(b::Brief,pool;kw...) = draftsearch(b,pool;kw...).paths
+
 """Calculate interpretable diagnostics for a complete path, including the
 observed jump and mean absolute distance to the editorial emotion targets."""
 function statistics(b::Brief,p::Path)
