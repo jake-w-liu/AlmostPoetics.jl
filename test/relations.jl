@@ -41,3 +41,22 @@ end
     @test linkretention(q,[(2,5)]).lost==0
     @test linkretention(q,[(2,5)];independent=true).lost==1//2
 end
+
+@testset "Witness for a specific linked edit" begin
+    x=[1,2,1,3,1,4,1,5,1,6,1,7]
+    edges=[(2,4),(6,8),(10,12)]
+    p=returnplan(x)
+    allopts=linkorders(p,edges)
+    @test allopts.count==8 && allopts.options[3,4]==2 && allopts.options[3,6]==4
+    for ((i,j),cost) in allopts.options
+        r=linkorders(p,edges;target=i=>j)
+        @test r.count==allopts.count && r.options==allopts.options
+        @test r.witness[i-1]==j && count(r.witness.!=eachindex(x))==cost
+        @test Set(minmax(r.witness[a],r.witness[b]) for (a,b) in edges)==Set(edges)
+    end
+    @test linkorders(p,edges;target=3=>2).witness==collect(1:12)
+    @test linkorders(p,edges;target=3=>10).witness===nothing
+    @test_throws ArgumentError linkorders(p,edges;target=1=>2)
+    @test_throws ArgumentError linkorders(p,edges;target=3=>13)
+    @test_throws ArgumentError linkorders(p,edges;target=(3,6))
+end

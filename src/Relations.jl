@@ -127,15 +127,23 @@ function linkretention(p::ReturnPlan, links; independent::Bool=false)
 end
 
 """
-    linkorders(plan, links; budget=250_000)
+    linkorders(plan, links; target=nothing, budget=250_000)
 
 Keep the undirected link graph exactly. Count all surviving orders, and for
 each *alternative* (return, donor) report its minimum cost in `options`.
 `witness` is one least-change order changing a lead-in or `nothing` if none
-exists. Search is exact, potentially factorial. The limit counts candidate
+exists. Set `target = i => j` for a witness specifically placing source j
+before return i. An infeasible target gives `nothing` for the witness. The
+count and costs still cover all legal orders. The original lead-in is allowed.
+Search is exact, potentially factorial. The limit counts candidate
 run placements. Exceeding it raises an error, never a partial answer.
 """
-function linkorders(p::ReturnPlan,links;budget=250_000)
+function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
+    if !isnothing(target)
+        check(target isa Pair{Int,Int},"expected target = return => source")
+        returngroup(p,first(target))
+        check(1<=last(target)<=length(p.lines),"invalid source position")
+    end
     check(budget isa Int && budget>0,"expected a positive Int placement budget")
     # The set of validated edges includes those whose probability is one.
     graph = [Set{Int}() for _ in p.lines]
@@ -168,10 +176,14 @@ function linkorders(p::ReturnPlan,links;budget=250_000)
                 j = order[i-1]
                 j==i-1 && continue
                 options[i,j] = min(get(options,(i,j),changed),changed)
-                if changed<best
+                if isnothing(target) && changed<best
                     best = changed
                     witness = copy(order)
                 end
+            end
+            if !isnothing(target) && changed<best && order[first(target)-1]==last(target)
+                best = changed
+                witness = copy(order)
             end
             depth -= 1
             continue

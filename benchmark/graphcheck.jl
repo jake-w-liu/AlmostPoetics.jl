@@ -47,6 +47,12 @@ function preserving(p,orders,links)
         witnesses[]+=1
         manyties[]+=tied>1
     end
+    for ((i,j),cost) in costs
+        chosen=linkorders(p,links;target=i=>j)
+        @assert chosen.witness in valid
+        @assert chosen.witness[i-1]==j && sum(chosen.witness.!=eachindex(chosen.witness))==cost
+        @assert chosen.options==costs && chosen.count==length(valid)
+    end
     if est.attempts>1
         budgets[]+=1
         r=linkorders(p,links; budget=est.attempts)
