@@ -15,7 +15,8 @@ function variations(b::Brief,d::Lexicon,cfg::AbstractDict; limit::Int=10_000)
           "expected [words] and [[rule]]")
     check(isempty(setdiff(keys(cfg),["words","rule"])), "unknown grammar field")
     for (k,v) in fields
-        check(occursin(r"^[a-z][a-z_0-9]*$",k) && v isa Vector && !isempty(v) &&
+        check(k isa AbstractString && occursin(r"\A[a-z][a-z_0-9]*\z",k) &&
+              v isa Vector && !isempty(v) &&
               all(x->x isa String && !isempty(tokenize(x)) && !occursin(r"[{}\t\n\r]",x),v),
               "invalid word list $k")
     end
@@ -37,9 +38,11 @@ function variations(b::Brief,d::Lexicon,cfg::AbstractDict; limit::Int=10_000)
         n=prod(big(length(fields[k])) for k in names)
         check(n<=budget,"grammar exceeds limit of $limit")
         budget-=Int(n)
-        anchor=haskey(rule,"anchor") ? requirecomplete(scanline(d,rule["anchor"])) : nothing
-        if anchor!==nothing
+        anchor = if haskey(rule,"anchor")
             check(b.rhyme!=:none,"anchor supplied for a rhyme-free brief")
+            phrase = rule["anchor"]
+            check(phrase isa AbstractString && !occursin(r"[\r\n]",phrase),"bad anchor in rule $label")
+            requirecomplete(scanline(d,phrase))
         end
         before=length(result)
         for values in Iterators.product((fields[k] for k in names)...)
@@ -63,16 +66,26 @@ function variations(b::Brief,d::Lexicon,cfg::AbstractDict; limit::Int=10_000)
     result
 end
 
+function lineindex(songs)
+    # Keep string IDs (including fields parsed from TSV) in the original
+    # report format, while retaining numeric IDs as numbers.
+    id = keytype(songs)<:AbstractString ? String : keytype(songs)
+    Dict{String,Vector{Tuple{id,Int}}}()
+end
+function indexline!(index,name,i,line)
+    key=join(tokenize(line)," ")
+    check(!isempty(key),"no words in $name line $i")
+    push!(get!(valtype(index),index,key),(name,i))
+end
+
 """Return repeated normalized lines and their song and line numbers. The
 caller decides whether reuse is a refrain, a motif or an unwanted duplicate."""
 function repeats(songs::AbstractDict)
-    index=Dict{String,Vector{Tuple{String,Int}}}()
+    index=lineindex(songs)
     for name in sort(collect(keys(songs)))
         for (i,line) in enumerate(songs[name])
-            key=join(tokenize(line)," ")
-            check(!isempty(key),"no words in $name line $i")
-            push!(get!(index,key,Tuple{String,Int}[]),(name,i))
+            indexline!(index,name,i,line)
         end
     end
-    filter(kv->length(last(kv))>1,index)
+    filter!(kv->length(last(kv))>1,index)
 end

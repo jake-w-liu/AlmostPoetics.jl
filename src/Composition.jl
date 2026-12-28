@@ -49,7 +49,7 @@ function planlayout(cfg)
         anchors = get(f,"anchors",Dict())
         # The full MIDI span fits within eleven major-scale octaves.
         check(anchors isa AbstractDict &&
-              all(k in string.(1:n) && inbounds(d,-74:75) for (k,d) in anchors),
+              all(k isa AbstractString && k in string.(1:n) && inbounds(d,-74:75) for (k,d) in anchors),
               "invalid note index or scale degree in $name")
         start = 8*(p["bar"]-1) - pickup
         check(start>=0 && start>stop,"leave at least an eighth for breath before phrase $i")

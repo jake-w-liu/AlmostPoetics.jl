@@ -52,6 +52,7 @@
         p->(p["figures"]["call"]["anchors"]["2"]=4), # weak dissonance by leap
         p->(p["figures"]["call"]["anchors"]["1"]=5),
         p->(p["figures"]["call"]["anchors"]["8"]=1),
+        p->(p["figures"]["call"]["anchors"]=Dict(missing=>1)),
         p->(p["figures"]["call"]["lengths"]=[3,1,5,3]), # sustain crosses onto V
         p->(p["figures"]["call"]["lengths"]=[2,2,2,2]),
         p->(p["figures"]["call"]["lengths"]=[3,0,4,4]),
@@ -118,4 +119,42 @@
         @test notes[end]==60
     end
     @test found_valid_join && found_invalid_join
+end
+
+@testset "Image distances and lyric paths" begin
+    # The squared norm of this scaled embedding exceeds floatmax(Float16).
+    image = ones(Float16, 2^16)
+    @test jump(image,image) == 0
+    @test jump(image,-image) == 2
+
+    cfg = Dict{String,Any}("title"=>"Weather", "scheme"=>"...", "rhyme"=>"none",
+        "line_syllables"=>[1,1,1], "semantic_jump"=>0.5, "emotional_coherence"=>1,
+        "motif_recurrence"=>0.5, "abstraction"=>0.5, "arc"=>[[0],[1]],
+        "requires"=>Dict("end"=>["wind"]))
+    d = lexicon(IOBuffer("rain R EY1 N\nwind W IH1 N D\nsun S AH1 N\nsnow S N OW1"))
+    pool = readpool(IOBuffer(AlmostPoetics.header * "\n" * """
+        1\ta\train\t1,0\t0\t0.5\t0.5\tsky\tstart
+        1\tb\twind\t0,1\t0\t1\t0.5\t-\tstart
+        2\twind\twind\t0,1\t0.5\t1\t0.5\tsky\tturn
+        2\tsnow\tsnow\t1,0\t0.5\t1\t0.5\t-\tturn
+        3\tend\tsun\t-1,0\t1\t1\t0.5\t-\tclose
+        """),d)
+    brief = readbrief(cfg)
+    # The cheaper opening repeats the only permitted predecessor of the ending.
+    @test_throws "earlier pruning=true" compose(brief,pool;beam=1,top=1)
+    path = only(compose(brief,pool;beam=nothing))
+    @test getproperty.(path.lines,:id) == ["a","wind","end"]
+    @test path.loss == 1.5
+    @test statistics(brief,path) == (loss=1.5, theme=5/6, mean_jump=1.0,
+        jump_error=0.5, emotion_error=0.0, motif_rate=0.5)
+
+    # Rescoring must reject the same dimension mismatch as the original search.
+    other = readbrief(merge(cfg,Dict("arc"=>[[0,0,0]])))
+    @test_throws ArgumentError compose(other,pool)
+    @test_throws ArgumentError statistics(other,path)
+    @test_throws ArgumentError readingprofile(other,path)
+    @test_throws ArgumentError readbrief(merge(cfg,Dict("rhyme"=>missing)))
+    for edges in (Dict(2=>["a"]), Dict(""=>["a"]), Dict("end"=>[" "]))
+        @test_throws ArgumentError readbrief(merge(cfg,Dict("requires"=>edges)))
+    end
 end

@@ -150,8 +150,14 @@ function scorecard(io::IO,b::Brief,scans::AbstractVector{Scan})
     check(all(s->s.language==lang,scans),"expected one language per manuscript")
     checklanguage(b,lang)
     if isnothing(b.counts) && stressbased(lang)
-        check(all(s->b.lo<=requirecomplete(s).count<=b.hi,scans),
-              "manuscript syllable count outside brief range")
+        # A legacy range-only manuscript can include extra refrains. With no
+        # positional stress templates all slots share the same constraints.
+        if all(isempty,b.stress)
+            check(all(s->fits(b,1,requirecomplete(s)),scans),
+                  "manuscript syllable count outside brief range or forbidden text")
+        else
+            slotlines(b,scans)
+        end
         return scorecard(io,scans)
     end
     lines = slotlines(b,scans)

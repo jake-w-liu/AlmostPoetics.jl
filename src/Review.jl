@@ -37,16 +37,28 @@ end
 """List each line with its pronunciation issues. The return value is a count
 of unresolved lines, so a command-line caller can prevent an invalid export."""
 function audit(io,lines,d::Lexicon)
-    check(!isempty(lines),"empty lyric")
+    auditlines((i,s)->nothing,io,lines,d)
+end
+
+# Consume even a one-shot manuscript exactly once. Album checks use the
+# same scans and line numbers as the printed audit.
+function auditlines(onscan,io,lines,d; song=nothing)
     count = 0
-    println(io,"line\ttext\t$(countname(language(d)))\t$(feature(language(d)))\trime\tunresolved")
+    empty = true
     for (i,text) in enumerate(lines)
+        if i==1
+            empty = false
+            isnothing(song) || println(io,"# $song")
+            println(io,"line\ttext\t$(countname(language(d)))\t$(feature(language(d)))\trime\tunresolved")
+        end
         s=scanline(d,text)
         problems=[s.unknown;["$(s.words[k])@$k ($(s.variants[k]) readings)" for k in sort(collect(keys(s.variants)))]]
         count += !isempty(problems)
-        println(io,join((i,replace(text,'\t'=>' '),s.count,join(readinglabel.(s.units)),
+        println(io,join((i,replace(text,'\t'=>' ','\r'=>' ','\n'=>' '),s.count,join(readinglabel.(s.units)),
                          join(s.rime," "),join(problems,", ")),'\t'))
+        onscan(i,s)
     end
+    check(!empty,isnothing(song) ? "empty lyric" : "empty song $song")
     count
 end
 
@@ -55,22 +67,18 @@ cross-song report. Punctuation and capitalization are ignored when comparing."""
 function albumcheck(io::IO,songs::AbstractDict,d::Lexicon;meter=6:8)
     check(!isempty(songs) && !isempty(meter),"missing songs or meter")
     problems=String[]
+    index=lineindex(songs)
     for name in sort(collect(keys(songs)))
-        lines=songs[name]
-        check(!isempty(lines),"empty song $name")
-        println(io,"# $name")
-        audit(io,lines,d)
-        for (i,line) in enumerate(lines)
-            s=scanline(d,line)
+        auditlines(io,songs[name],d;song=name) do i,s
             if ismissing(s.count) || !(s.count in meter)
                 push!(problems,"$name line $i requires review")
             end
+            indexline!(index,name,i,s.text)
         end
     end
-    for (line,use) in sort!(collect(repeats(songs));by=first)
-        if !allequal(first.(use))
-            push!(problems,"line reused across songs: $line $use")
-        end
+    shared = [line for (line,uses) in index if !allequal(first(u) for u in uses)]
+    for line in sort!(shared)
+        push!(problems,"line reused across songs: $line $(index[line])")
     end
     problems
 end

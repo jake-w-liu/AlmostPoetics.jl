@@ -42,6 +42,8 @@ include(joinpath(@__DIR__, "..", "examples", "mandarin.jl"))
             @test_throws ArgumentError mandarin(overlay=Dict("嗎"=>bad))
         end
         @test_throws ArgumentError mandarin(overlay=Dict("你好"=>["ni3"]))
+        # A Kangxi radical has Han script but is a symbol the tokenizer drops.
+        @test_throws ArgumentError mandarin(overlay=Dict("⼀"=>["yi1"]))
         alt = mandarin(overlay=Dict("綠"=>["lü4","lu4"]))
         @test readings(alt,"綠")==["lü4","lu4"]
         prefer!(alt,"重","chong2")

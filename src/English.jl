@@ -21,15 +21,9 @@ function pronunciation(s)
     Reading{:english}(units, bare.(ps[start:end]))
 end
 
-"""Load CMU-style entries from an IO or path. Variants keep file order.
-The optional overlay replaces all readings for matching words. To load a
-speech dictionary that includes non-syllabic sounds, pass an IO stream as
-`unpitched`. Valid consonant-only entries from the dictionary and overlay go
-to that stream with line numbers local to each input. The default is strict.
-Invalid phone symbols always raise an error.
-"""
-function lexicon(io::IO; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
+function englishentries(io::IO, unpitched)
     d = Lexicon{:english}()
+    skipped = false
     for (n,raw) in enumerate(eachline(io))
         line = strip(first(split(raw, '#'; limit=2)))
         (isempty(line) || startswith(line, ";;;")) && continue
@@ -41,6 +35,7 @@ function lexicon(io::IO; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
             phones = split(uppercase(last(x)))
             if !isempty(phones) && all(in(consonants),phones)
                 println(unpitched, n, '\t', line)
+                skipped = true
                 continue
             end
         end
@@ -52,8 +47,22 @@ function lexicon(io::IO; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
         end
         push!(get!(d, word, valtype(d)()), reading)
     end
-    check(!isempty(d), "empty dictionary")
-    isnothing(overlay) || merge!(d,lexicon(overlay; unpitched))
+    check(!isempty(d) || skipped, "empty dictionary")
     d
 end
-lexicon(path::AbstractString; kw...) = open(io -> lexicon(io; kw...),path)
+englishentries(path::AbstractString, unpitched) = open(io -> englishentries(io,unpitched),path)
+
+"""Load CMU-style entries from an IO or path. Variants keep file order.
+The optional overlay replaces all readings for matching words. To load a
+speech dictionary that includes non-syllabic sounds, pass an IO stream as
+`unpitched`. Valid consonant-only entries from the dictionary and overlay go
+to that stream with line numbers local to each input. The combined dictionary
+needs at least one syllabic reading. The default is strict.
+Invalid phone symbols always raise an error.
+"""
+function lexicon(src::Union{IO,AbstractString}; overlay=nothing, unpitched::Union{Nothing,IO}=nothing)
+    d = englishentries(src,unpitched)
+    isnothing(overlay) || merge!(d,englishentries(overlay,unpitched))
+    check(!isempty(d), "empty dictionary")
+    d
+end

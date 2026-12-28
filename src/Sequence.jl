@@ -46,7 +46,8 @@ function readbrief(raw::AbstractDict; melody::Union{Nothing,Melody}=nothing)
     scheme = raw["scheme"]
     check(scheme isa String && occursin(r"\A[A-Z.]+\z",scheme),"use A–Z or . in scheme")
     style = raw["rhyme"]
-    check(style in ("none","slant","perfect"), "rhyme must be none, slant or perfect")
+    check(style isa AbstractString && style in ("none","slant","perfect"),
+          "rhyme must be none, slant or perfect")
     check(style!="none" || all(==('.'),scheme), "use only dots with rhyme=none")
     check(raw["arc"] isa Vector && !isempty(raw["arc"]), "missing emotion arc")
     arc = mood.(raw["arc"])
@@ -56,8 +57,9 @@ function readbrief(raw::AbstractDict; melody::Union{Nothing,Melody}=nothing)
     check(banned isa Vector && all(x->x isa String && !isempty(tokenize(x)),banned),
           "invalid banned phrase")
     edges = get(raw,"requires",Dict())
-    check(edges isa AbstractDict && all(x->x isa Vector && !isempty(x) &&
-          all(y->y isa String && !isempty(y),x),values(edges)),"invalid predecessor table")
+    validid(x) = x isa AbstractString && !isempty(strip(x))
+    check(edges isa AbstractDict && all(validid(k) && v isa Vector && !isempty(v) &&
+          all(validid,v) for (k,v) in edges),"invalid predecessor table")
     t = raw["title"]
     check(t isa String && !isempty(strip(t)), "missing title")
     Brief(t,limits[1],limits[2],counts,melody,unitvalue(raw["semantic_jump"],"jump"),
@@ -71,7 +73,8 @@ readbrief(src::Union{IO,AbstractString}; kw...) = readbrief(TOML.parse(read(src,
 
 function normed(v)
     check(!isempty(v) && all(isfinite,v), "non-finite or empty image")
-    scale = maximum(abs, float.(v))
+    # Accumulate at least in Float64. Even scaled Float16 squares can sum to Inf.
+    scale = maximum(abs ∘ float, v; init=0.0)
     check(scale>0, "zero image vector")
     w = v ./ scale
     w ./ sqrt(sum(abs2,w))
@@ -199,6 +202,10 @@ function extend(b,p,c)
     n = p.hits+x.repeat
     Path([p.lines;c],s,n,s+motifcost(b,n,c.slot))
 end
+function checkdimensions(b,c,reference)
+    check(length(c.mood)==length(first(b.arc)),"emotion dimension mismatch in $(c.id)")
+    check(length(c.image)==length(reference.image),"image dimension mismatch in $(c.id)")
+end
 function prepare(b,pool)
     n = length(b.scheme)
     groups = [Candidate[] for _ in 1:n]
@@ -214,8 +221,7 @@ function prepare(b,pool)
     end
     for c in pool
         check(1<=c.slot<=n,"slot $(c.slot) is outside the brief")
-        check(length(c.mood)==length(first(b.arc)),"emotion dimension mismatch in $(c.id)")
-        check(length(c.image)==length(first(pool).image),"image dimension mismatch in $(c.id)")
+        checkdimensions(b,c,first(pool))
         admissible(b,c) && push!(groups[c.slot],c)
     end
     for (i,g) in enumerate(groups)
@@ -261,6 +267,7 @@ function statistics(b::Brief,p::Path)
     error = drift = leaps = theme = 0.0
     hits = 0
     for (i,c) in enumerate(p.lines)
+        checkdimensions(b,c,first(p.lines))
         check(c.slot==i && admissible(b,c) && follows(b,prev,c),"invalid line at $i")
         x = increments(b,prev,c)
         drift += x.emotion

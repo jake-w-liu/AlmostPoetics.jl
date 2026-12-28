@@ -1,6 +1,6 @@
 # AlmostPoetics.jl
 
-Write and compare poems and lyrics in English or Mandarin, with or without a melody. AlmostPoetics uses Julia 1.13 or newer and the TOML standard library. Run the tests from this folder with the current Julia release.
+Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. German uses an explicit pronunciation table. AlmostPoetics uses Julia 1.13 or newer and the TOML standard library. Run the tests from this folder with the current Julia release.
 
 ```sh
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
@@ -8,7 +8,7 @@ julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 
 [Package metadata](Project.toml) · [Tests](test/runtests.jl)
 
-## 中文现代诗 · Modern Chinese poetry
+## 中文現代詩 · Modern Chinese poetry
 
 Run [門後](examples/mandarin.jl) offline. The example changes one character between two drafts and compares the images before and after a line returns.
 
@@ -87,7 +87,7 @@ For an annotated candidate table, `review(config, pool; melody)` ranks drafts be
 
 ### When only the syllable counts are known
 
-Set `line_syllables = [5, 7, 5]` for three distinct lines. Optionally add `stress = ["??1?1", "", "??1?1"]`. An empty template leaves stress open. The scorecard lists syllables without assigning new notes. The older `syllables = [5, 7]` still means an inclusive range for every line. Any supplied range, exact counts and melody must agree.
+Set `line_syllables = [5, 7, 5]` for three distinct lines. Optionally add `stress = ["??1?1", "", "??1?1"]`. An empty template leaves stress open. The scorecard lists syllables without assigning new notes. The older `syllables = [5, 7]` still means an inclusive range for every line. Any supplied range, exact counts and melody must agree. A range-only English or German manuscript may include extra repetitions when every stress template is empty. With positional stress templates, supply one line per slot or give the repeat order in the melody.
 
 ## Writing and checking
 

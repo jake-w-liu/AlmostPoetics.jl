@@ -1,4 +1,18 @@
 using Test, AlmostPoetics
+@testset "English consonant-only entries" begin
+    # A complete source may be diverted to the log. The combined lexicon
+    # still needs at least one singable reading.
+    for (base,overlay) in (("go G OW1","\nmm M"),("\nmm M","go G OW1"))
+        omitted = IOBuffer()
+        d = lexicon(IOBuffer(base);overlay=IOBuffer(overlay),unpitched=omitted)
+        @test scanline(d,"go").count==1
+        @test isempty(readings(d,"mm"))
+        @test String(take!(omitted))=="2\tmm M\n"
+    end
+    @test_throws ArgumentError lexicon(IOBuffer("mm M");overlay=IOBuffer("sh SH"),unpitched=IOBuffer())
+    @test_throws ArgumentError lexicon(IOBuffer("go G OW1");overlay=IOBuffer(";;; comment"),unpitched=IOBuffer())
+end
+
 @testset "Japanese morae and German syllables" begin
     jp = japanese(IOBuffer("今日 きょう\n空 そら\n空 から"))
     s = scanline(jp,"今日、きって")
@@ -6,11 +20,24 @@ using Test, AlmostPoetics
     @test getproperty.(s.units,:phones)==["きょ","う","き","っ","て"]
     @test scanline(jp,"キャット、コーヒー、ほん").count==9
     @test getproperty.(scanline(jp,"カーテン").units,:phones)==["か","ー","て","ん"]
+    # Direct kana provide the same choices here as in the scanner.
+    @test readings(jp,"コーヒー")==["こ ー ひ ー"]
+    @test readings(jp,"明日")==String[]
+    @test scanline(jp,"今日、コーヒー"; choices=Dict(2=>"こ ー ひ ー")).count==6
+    @test !haskey(jp,"コーヒー")
+    @test_throws ArgumentError prefer!(jp,"コーヒー",2)
+    @test !haskey(jp,"コーヒー")
+    @test haskey(prefer!(copy(jp),"コーヒー",1),"コーヒー")
+    explicit = japanese(IOBuffer("は わ\nは は"))
+    @test readings(explicit,"は")==["わ","は"]
+    @test scanline(explicit,"は かぜ").variants==Dict(1=>2)
+    @test first(scanline(explicit,"は かぜ"; choices=Dict(1=>"わ")).units).phones=="わ"
     @test ismissing(scanline(jp,"明日").count)
     @test scanline(jp,"空").variants==Dict(1=>2)
     @test scanline(jp,"空";choices=Dict(1=>2)).count==2
-    @test_throws ArgumentError scanline(jp,"ゃ")
-    @test_throws ArgumentError scanline(jp,"ーあ")
+    for malformed in ("ゃ","ーあ","きゃゅ","っゃ","んょ","カーー","ッー")
+        @test_throws ArgumentError scanline(jp,malformed)
+    end
     @test_throws ArgumentError japanese(IOBuffer("空 そら\n空 ソラ"))
     @test_throws ArgumentError japanese(IOBuffer("雨 あme"))
     @test_throws ArgumentError rhymekind(s,s)

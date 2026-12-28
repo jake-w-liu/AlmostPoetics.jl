@@ -10,24 +10,21 @@ end
 const Lexicon{L} = Dict{String,Vector{Reading{L}}}
 language(::Lexicon{L}) where L = L
 wordkey(text) = lowercase(replace(text,'’'=>'\'', '‘'=>'\'', 'ʼ'=>'\''))
+wordreadings(d::Lexicon,w) = get(d,w,nothing)
+readingtext(r::Reading) = join((u.phones for u in r.units)," ")
+readingtexts(options) = isnothing(options) ? String[] : readingtext.(options)
 
 """List the available pronunciations in choice order. Unknown tokens return an empty list."""
-function readings(d::Lexicon, word::AbstractString)
-    w = wordkey(word)
-    haskey(d,w) || return String[]
-    if language(d)==:german
-        return [join((string(u.phones,u.stress) for u in r.units)," ") for r in d[w]]
-    end
-    [join((u.phones for u in r.units), " ") for r in d[w]]
-end
+readings(d::Lexicon, word::AbstractString) = readingtexts(wordreadings(d,wordkey(word)))
 
-function readingindex(d, w, value)
+function readingindex(options, w, value)
     if value isa AbstractString
-        i = findfirst(==(String(value)), readings(d,w))
-        check(!isnothing(i), "unknown reading $w/$value, expected one of $(readings(d,w))")
+        names = readingtexts(options)
+        i = findfirst(==(String(value)), names)
+        isnothing(i) && throw(ArgumentError("unknown reading $w/$value, expected one of $names"))
         return i
     end
-    check(value isa Integer && !(value isa Bool) && haskey(d,w) && 1<=value<=length(d[w]),
+    check(value isa Integer && !(value isa Bool) && !isnothing(options) && 1<=value<=length(options),
           "unknown word or variant $w/$value")
     Int(value)
 end
@@ -35,8 +32,9 @@ end
 """Keep one reading by 1-based index or exact pronunciation in this lexicon."""
 function prefer!(d::Lexicon, word::AbstractString, value)
     w = wordkey(word)
-    i = readingindex(d,w,value)
-    d[w] = [d[w][i]]
+    options = wordreadings(d,w)
+    i = readingindex(options,w,value)
+    d[w] = [options[i]]
     d
 end
 
@@ -70,26 +68,27 @@ end
 An unresolved line has no partial count, alignment or rhyme."""
 function scanline(d::Lexicon, line::AbstractString; choices=Dict{Int,Int}())
     words = tokens(language(d),line)
-    d = withkana(d,words)
     check(!isempty(words), "line contains no words")
+    options = [wordreadings(d,w) for w in words]
     indices = Dict{Int,Int}()
     for (i,k) in choices
         check(i isa Integer && !(i isa Bool) && 1<=i<=length(words), "invalid token $i")
-        indices[i] = readingindex(d,words[i],k)
+        indices[i] = readingindex(options[i],words[i],k)
     end
-    missingwords = unique(filter(w -> !haskey(d,w),words))
-    variants = Dict(i=>length(d[w]) for (i,w) in enumerate(words)
-                    if haskey(d,w) && length(d[w])>1 && !haskey(indices,i))
+    missingwords = unique!([words[i] for i in eachindex(words) if isnothing(options[i])])
+    variants = Dict(i=>length(rs) for (i,rs) in enumerate(options)
+                    if !isnothing(rs) && length(rs)>1 && !haskey(indices,i))
     if !isempty(missingwords) || !isempty(variants)
         return Scan(language(d),line,words,missingwords,variants,Unit[],missing,String[])
     end
-    rr = [d[w][get(indices,i,1)] for (i,w) in enumerate(words)]
+    rr = [rs[get(indices,i,1)] for (i,rs) in enumerate(options)]
     units = Unit[Unit(words[i],i,k,u.phones,u.stress,u.tone)
                  for (i,r) in enumerate(rr) for (k,u) in enumerate(r.units)]
     Scan(language(d),line,words,missingwords,variants,units,length(units),copy(last(rr).rime))
 end
 function requirecomplete(s::Scan)
-    check(!ismissing(s.count), "$(s.text) | unknown $(s.unknown), ambiguous tokens $(s.variants)")
+    ismissing(s.count) && throw(ArgumentError(
+        "$(s.text) | unknown $(s.unknown), ambiguous tokens $(s.variants)"))
     s
 end
 

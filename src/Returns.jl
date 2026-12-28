@@ -47,7 +47,6 @@ function returnplan(lines::AbstractVector; labels=nothing)
     index = Dict{Tuple{Int,Int,Vector{Int}},Int}()
     groups = Vector{UnitRange{Int}}[]
     groupat,runat = zeros(Int,n),fill(1:0,n)
-    total = big(1)
     left = 1
     for right in 2:n
         (right==n || freq[x[right]]>1) || continue
@@ -58,18 +57,26 @@ function returnplan(lines::AbstractVector; labels=nothing)
             g>length(groups) && push!(groups,UnitRange{Int}[])
             push!(groups[g],run)
             groupat[right],runat[right] = g,run
-            total *= length(groups[g])
         end
         left = right
+    end
+    # Avoid allocating every intermediate factorial as a group grows.
+    total = big(1)
+    for group in groups
+        length(group)>1 && (total *= factorial(big(length(group))))
     end
     ReturnPlan(x,returns,groups,groupat,runat,total)
 end
 
-"""Original positions of all lines that can immediately precede the return at i."""
-function predecessors(p::ReturnPlan,i::Int)
+function returngroup(p::ReturnPlan,i::Int)
     k = searchsortedfirst(p.returns,i)
     check(k<=length(p.returns) && p.returns[k]==i,"position $i is not a return")
-    g = p.groupat[i]
+    p.groupat[i]
+end
+
+"""Original positions of all lines that can immediately precede the return at i."""
+function predecessors(p::ReturnPlan,i::Int)
+    g = returngroup(p,i)
     g==0 ? [i-1] : last.(p.groups[g])
 end
 
@@ -81,7 +88,10 @@ Return an index permutation and the fewest positions that must change relative
 to the source poem. Index into the original lines with the returned order.
 """
 function returnedit(p::ReturnPlan,i::Int,source::Int)
-    check(source in predecessors(p,i),"position $source cannot precede return $i")
+    g = returngroup(p,i)
+    # The next anchor indexes the group of a source block in constant space.
+    valid = source==i-1 || (g!=0 && 1<=source<length(p.lines) && p.groupat[source+1]==g)
+    check(valid,"position $source cannot precede return $i")
     order = collect(eachindex(p.lines))
     source==i-1 && return (;order,changed=0)
     a,b = p.runat[i],p.runat[source+1]

@@ -50,4 +50,8 @@ Prior work sets a high bar for a novelty claim.
 4. Compare a final-line-only baseline, the symmetric distance score and a model that updates its representation of A after each preceding line. Remove the history and the emotional features in separate comparisons. Freeze annotation rules and reserve whole writers for evaluation.
 5. Publish the permitted texts, edit histories, pronunciation decisions, annotation protocol and reproducible analysis. Include close readings of both successes and counterexamples. If reader interpretations stay unchanged, or the order effect is equally strong without the return, narrow the claim accordingly.
 
-The plausible contribution is a controlled test of reinterpretation at an unchanged line, with a known failure case for one common distance calculation. No reader study has been run. This targeted literature check does not establish priority. [Digital Scholarship in the Humanities](https://academic.oup.com/dsh/pages/about) is a possible venue for a study that contributes both a literary finding and an evaluated method.
+The plausible contribution is a controlled test of reinterpretation at an unchanged line, with a known failure case for one common distance calculation. No reader study has been run. This targeted literature check does not establish priority.
+
+## A stricter comparison
+
+The [refrain analysis](languages.md) for the Journal of Computational Literary Studies project fixes the ordered pair counts and every repeated line at its original positions. The reversed cycle above does not meet those conditions. Use the [worked example](../examples/returns.jl) to find an admissible alternative or show why none exists. A change in the text alone does not establish an effect on readers.

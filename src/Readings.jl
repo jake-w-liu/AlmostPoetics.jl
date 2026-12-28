@@ -26,6 +26,7 @@ function german(io::IO)
     d
 end
 german(path::AbstractString) = open(german,path)
+readingtext(r::Reading{:german}) = join((string(u.phones,u.stress) for u in r.units)," ")
 
 function germanreading(text)
     p = split(text,'|')
@@ -43,17 +44,21 @@ const smallkana = "ゃゅょぁぃぅぇぉゎ"
 hiragana(c::Char) = 'ァ'<=c<='ヶ' ? c-('ァ'-'ぁ') : c
 function kanareading(raw)
     units = Syllable[]
+    # Only interpolate the whole segment when an attachment fails.
     for ch in raw
         c = hiragana(ch)
-        check(('ぁ'<=c<='ゔ' || c=='ー'),"expected a full-width kana reading, got $raw")
+        ('ぁ'<=c<='ゔ' || c=='ー') ||
+            throw(ArgumentError("expected a full-width kana reading, got $raw"))
         if c in smallkana
-            check(!isempty(units) && length(last(units).phones)==1 &&
-                  !(only(last(units).phones) in "っんー"),"unattached small kana in $raw")
+            (!isempty(units) && length(last(units).phones)==1 &&
+             !(only(last(units).phones) in "っんー")) ||
+                throw(ArgumentError("unattached small kana in $raw"))
             base = pop!(units).phones
             push!(units,Syllable(base*c,nothing,nothing))
         else
-            check(c!='ー' || (!isempty(units) && !(last(units).phones in ("っ","ー"))),
-                  "unattached length mark in $raw")
+            if c=='ー' && (isempty(units) || last(units).phones in ("っ","ー"))
+                throw(ArgumentError("unattached length mark in $raw"))
+            end
             push!(units,Syllable(string(c),nothing,nothing))
         end
     end
@@ -72,13 +77,9 @@ function tokens(lang,line)
     [String(m.match) for m in eachmatch(r"[\p{L}\p{M}\p{N}]+",wordkey(line))]
 end
 
-function withkana(d,words)
-    language(d)==:japanese || return d
-    extra = Lexicon{:japanese}()
-    for w in words
-        if !haskey(d,w) && occursin(r"\A[ぁ-ゔァ-ヴー]+\z",w)
-            extra[w] = [kanareading(w)]
-        end
+# Consult explicit readings first, without copying or mutating the dictionary.
+function wordreadings(d::Lexicon{:japanese},w)
+    get(d,w) do
+        occursin(r"\A[ぁ-ゔァ-ヴー]+\z",w) ? [kanareading(w)] : nothing
     end
-    isempty(extra) ? d : merge(d,extra)
 end

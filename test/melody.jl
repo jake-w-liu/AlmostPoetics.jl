@@ -79,4 +79,50 @@
     @test length(readlines(IOBuffer(sprint(io -> experiment(io,rawcfg,pool;melody=m)))))==7
     long = readbrief(merge(rawcfg,Dict("scheme"=>".","line_syllables"=>[16])))
     @test length(readlines(IOBuffer(sprint(scorecard,long,[scanline(d,join(fill("new",16)," "))]))))==17
+
+    @testset "Range manuscripts and two-bar output" begin
+        ranged = merge(rawcfg,Dict("syllables"=>[2,3]))
+        # Legacy manuscripts may include refrains without an explicit melody.
+        @test sprint(scorecard,readbrief(ranged),scans) == sprint(scorecard,scans)
+        shaped = merge(ranged,Dict("stress"=>["01","?01"]))
+        @test review(shaped,pool,scans[1:2])["score.tsv"] == sprint(scorecard,scans[1:2])
+        @test_throws ArgumentError review(shaped,pool,[scanline(d,"new wind"),scans[2]])
+        @test_throws ArgumentError scorecard(IOBuffer(),readbrief(shaped),scans[1:1])
+        banned = merge(ranged,Dict("forbidden"=>["high sky"]))
+        @test_throws ArgumentError review(banned,pool,[scans[1],scanline(d,"HIGH, sky!")])
+    end
+
+    @testset "Grammar validation" begin
+        invalid = deepcopy(grammar)
+        invalid["words"]["unused\n"] = ["new"]
+        @test_throws ArgumentError variations(b,d,invalid)
+        anchored = deepcopy(grammar)
+        rhymed = readbrief(merge(rawcfg,Dict("rhyme"=>"perfect","scheme"=>"AA"));melody=m)
+        anchored["rule"][1]["anchor"] = 3
+        @test_throws ArgumentError variations(rhymed,d,anchored)
+        anchored["rule"][1]["anchor"] = "high"
+        @test first(variations(rhymed,d,anchored)).scan.text == "a sky"
+    end
+
+    @testset "Streaming audits and cross-song reuse" begin
+        songs = Dict("one"=>["New wind","unknown"],"two"=>["new WIND!","a sky"])
+        streams = Dict(name=>eachline(IOBuffer(join(lines,'\n'))) for (name,lines) in songs)
+        reference = IOBuffer()
+        result = albumcheck(reference,songs,d;meter=3:4)
+        @test length(result)==5
+        @test startswith(last(result),"line reused across songs: new wind ")
+        streamed = IOBuffer()
+        @test albumcheck(streamed,streams,d;meter=3:4)==result
+        @test take!(streamed)==take!(reference)
+        @test isempty(albumcheck(devnull,Dict("a"=>["a sky","A sky!"]),d;meter=2:2))
+        @test repeats(Dict(1=>["a sky"],2=>["A sky!"])) == Dict("a sky"=>[(1,1),(2,1)])
+        fields = split("one\ttwo",'\t')
+        @test albumcheck(devnull,Dict(k=>songs[k] for k in fields),d;meter=3:4)==result
+        @test_throws ArgumentError albumcheck(devnull,Dict("empty"=>eachline(IOBuffer())),d)
+        out = IOBuffer()
+        @test audit(out,["new\twind\r\na sky"],d)==0
+        rows = readlines(seekstart(out))
+        @test length(rows)==2 && length(split(last(rows),'\t'))==6 && !occursin('\r',last(rows))
+        @test isopen(out)
+    end
 end

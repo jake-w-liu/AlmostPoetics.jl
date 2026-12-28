@@ -2,7 +2,7 @@
 
 Use `returnplan(lines; labels)` for one poem in reading order. Supply literal strings or positive integer identities. Each endpoint and every occurrence of every repeated string stays fixed. A label can be a count, a stress pattern or a tuple of features like `(length, speaker)`. Omit labels when line length may vary. The count includes the original.
 
-In [the example](../examples/returns.jl), `predecessors(plan,3)` lists original line indices. A singleton list means the immediate context cannot change. `returnedit(plan,3,4)` places line four immediately before position three and returns the complete permutation with the minimum number of changed positions. The implementation groups runs of nonrepeated lines by the enclosing pair and the full sequence of labels.
+In [the example](../examples/returns.jl), `predecessors(plan,3)` lists original line indices. A singleton list means the immediate context cannot change. These lists include the current predecessor. A block of k unique lines costs 2k changed positions to exchange. Listing all alternatives for every return can require quadratic output. The [benchmark](../benchmark/returns.jl) separates group construction, the full index vector for one edit, and the list for one target. `returnedit(plan,3,4)` places line four immediately before position three and returns the complete permutation with the minimum number of changed positions. The implementation groups runs of nonrepeated lines by the enclosing pair and the full sequence of labels.
 
 For an image vector per position, `returncontrast(plan,i,images)` selects the alternative furthest from the original predecessor in cosine distance. A fixed return yields `nothing`. These features come from the writer. A repeated line can change meaning even if its vector stays the same.
 
@@ -22,7 +22,7 @@ scanline(de,"Das Fenster").count  # 3
 
 ## Japanese
 
-Use full-width kana or give a spelling and a kana reading per dictionary row. A segment ends at whitespace or punctuation. For unspaced kanji text provide a reading for the whole segment. Use the intended spoken form for particles. There is no automatic word segmentation, kanji disambiguation or pitch accent model.
+Use full-width kana or give a spelling and a kana reading per dictionary row. A segment ends at whitespace or punctuation. Explicit readings take precedence over implicit kana in both lookup and scanning. For unspaced kanji text provide a reading for the whole segment. Use the intended spoken form for particles. There is no automatic word segmentation, kanji disambiguation or pitch accent model.
 
 ```julia
 using AlmostPoetics

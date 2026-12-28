@@ -48,7 +48,8 @@ function mandarin(; overlay::AbstractDict=Dict())
     if !isempty(overlay)
         bases = Set(chop(code) for codes in keys(groups) for code in split(codes))
         for (word,codes) in overlay
-            check(word isa AbstractString && occursin(r"\A\p{Han}\z",word),
+            check(word isa AbstractString && occursin(r"\A\p{Han}\z",word) &&
+                  tokenize(word)==[word],
                   "expected a single Han character in Mandarin overlay")
             check(codes isa AbstractVector && !isempty(codes) && allunique(codes) &&
                   all(c->c isa AbstractString && occursin(r"\A[a-züê]+[1-5]\z",c) &&

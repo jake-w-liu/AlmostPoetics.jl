@@ -62,3 +62,31 @@ end
         @test_throws ArgumentError returncontrast(p,3,vals)
     end
 end
+
+@testset "Check an edit against all possible sources" begin
+    for x in ([1,2,1,3,1,1], [1,2,4,1,3,5,1,6,1], [1,1,1], [7,1,3,1,4,1,9])
+        p = returnplan(x)
+        for i in p.returns, j in [0:length(x)+1;typemax(Int)]
+            if j in predecessors(p,i)
+                edit = returnedit(p,i,j)
+                @test edit.order[i-1]==j && edit.changed==count(x.!=x[edit.order])
+            else
+                @test_throws ArgumentError returnedit(p,i,j)
+            end
+        end
+    end
+    @test_throws ArgumentError returnedit(returnplan([1,2,1]),1,0)
+end
+
+@testset "Longest overlap agrees with exhaustive suffix comparison" begin
+    words=[join(chars) for n in 1:5 for chars in Iterators.product(ntuple(_->('雨','傘'),n)...)]
+    function agrees(a,b)
+        actual=relaylinks([a,b];unit=:character)
+        expected=maximum(k for k in 0:min(length(a),length(b)) if last(a,k)==first(b,k))
+        isempty(actual) ? expected==0 : (only(actual).width==expected && only(actual).shared==first(b,expected))
+    end
+    @test all(agrees(a,b) for a in words for b in words)
+    @test isempty(relaylinks(["a"^10_000*"b","a"^10_000];unit=:character))
+    @test only(relaylinks(["a b a b a","a b a b b"];minimum=3)).width==3
+    @test isempty(relaylinks(["a b a b a","a b a b b"];minimum=4))
+end

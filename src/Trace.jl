@@ -96,22 +96,46 @@ and numbers, including kana. Punctuation is ignored. Positions are one-based.
 This measures exact overlap, without morphological or semantic equivalence.
 """
 function relaylinks(lines::AbstractVector;unit=:word,minimum::Integer=1)
+    Base.require_one_based_indexing(lines)
     check(unit in (:word,:character),"choose :word or :character")
     check(!(minimum isa Bool) && minimum>=1,"minimum overlap must be positive")
     check(!isempty(lines) && all(x->x isa AbstractString,lines),"expected nonempty text lines")
     # Compare the suffix only as far back as the next line can reach.
     pieces = unit==:word ? tokenize.(lines) :
-             [string.([c for c in wordkey(s) if isletter(c)||isnumeric(c)]) for s in lines]
+             [[c for c in wordkey(s) if isletter(c)||isnumeric(c)] for s in lines]
     check(all(!isempty,pieces),"every line needs a letter or number")
     links = NamedTuple{(:from,:to,:width,:shared),Tuple{Int,Int,Int,String}}[]
     for i in 2:length(pieces)
         a,b=pieces[i-1],pieces[i]
-        for n in min(length(a),length(b)):-1:minimum
-            if view(a,length(a)-n+1:length(a)) == view(b,1:n)
-                push!(links,(from=i-1,to=i,width=n,shared=join(b[1:n],unit==:word ? " " : "")))
-                break
-            end
+        limit=min(length(a),length(b))
+        limit<minimum && continue
+        n=relaywidth(a,b,limit)
+        if n>=minimum
+            push!(links,(from=i-1,to=i,width=n,shared=join(view(b,1:n),unit==:word ? " " : "")))
         end
     end
     links
+end
+
+# Prefix function on the right line. On a mismatch, reuse the longest
+# prefix that is still a suffix. Scan only the relevant tail of the left.
+function relaywidth(a,b,limit)
+    a[end]==b[limit] && view(a,length(a)-limit+1:length(a))==view(b,1:limit) && return limit
+    prefix = zeros(Int,limit)
+    k=0
+    for i in 2:limit
+        while k>0 && b[k+1]!=b[i]
+            k=prefix[k]
+        end
+        b[k+1]==b[i] && (k+=1)
+        prefix[i]=k
+    end
+    k=0
+    for i in (length(a)-limit+1):length(a)
+        while k>0 && b[k+1]!=a[i]
+            k=prefix[k]
+        end
+        b[k+1]==a[i] && (k+=1)
+    end
+    k
 end
