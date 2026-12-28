@@ -172,3 +172,126 @@ end
     @test_throws ArgumentError exchange(returnplan([1,2,3,1,4,1]),2,5)
     @test_throws ArgumentError pairchanges(p,[1,2,3])
 end
+
+@testset "Windows that a whole exchange keeps" begin
+    # How often each run of w neighbouring lines occurs, with what stands between them.
+    function windows(lines,order,between,w)
+        c=Dict{Any,Int}()
+        for i in 1:length(lines)-w+1
+            key=(lines[order[i:i+w-1]],isnothing(between) ? nothing : between[i:i+w-2])
+            c[key]=get(c,key,0)+1
+        end
+        c
+    end
+    # Does keptwindow name exactly the widths, from 2 to the whole text, whose windows keep their counts?
+    function agrees(plan,lines,a,b,between)
+        w=keptwindow(plan,a,b;between)
+        order,same=exchange(plan,a,b),collect(eachindex(lines))
+        w==keptwindow(plan,b,a;between) &&
+            all(k->(windows(lines,order,between,k)==windows(lines,same,between,k))==(k<=w),2:length(lines))
+    end
+    # X A p B Y X A q B Y: two lines agree on either side of p and q.
+    x=[1,2,7,3,4,1,2,8,3,4]
+    p=returnplan(x)
+    @test keptwindow(p,3,8)==3 && agrees(p,x,3,8,nothing)
+    # A B A C A D E A keeps pairs only: C A D becomes B A D.
+    y=[1,2,1,3,1,4,5,1]
+    q=returnplan(y)
+    @test keptwindow(q,2,4)==2 && agrees(q,y,2,4,nothing)
+    # A B p A B q A B: the shortest text whose exchange keeps the windows of three lines.
+    short=[1,2,7,1,2,8,1,2]
+    @test keptwindow(returnplan(short),3,6)==3 && agrees(returnplan(short),short,3,6,nothing)
+    # A run needs the lines on both sides. One that follows the first line has a single line before it.
+    @test keptwindow(returnplan([1,2,7,3,4,5,1,2,8,3,4]),3,9)==3
+    @test keptwindow(returnplan([2,7,3,4,5,1,2,8,3,4]),2,8)==2
+    @test keptwindow(returnplan([1,2,7,3,4,1,2,8,3]),3,8)==2
+    # Three lines on either side give windows of four.
+    deep=[1,2,3,7,4,5,6,1,2,3,8,4,5,6]
+    @test keptwindow(returnplan(deep),4,11)==4 && agrees(returnplan(deep),deep,4,11,nothing)
+    # What stands between two positions stays there. A break inside one run only changes even the pairs.
+    two=returnplan([9,1,2,9,3,4,9])
+    @test keptwindow(two,2,5)==2
+    @test keptwindow(two,2,5;between=[0,0,0,0,0,0])==2
+    @test keptwindow(two,2,5;between=[0,1,0,0,0,0])==1
+    @test keptwindow(two,2,5;between=[0,1,0,0,1,0])==2
+    @test keptwindow(two,2,5;between=[1,0,0,0,0,0])==1
+    @test keptwindow(two,2,5;between=[1,0,0,1,0,0])==2
+    @test keptwindow(two,2,5;between=[1,0,1,1,0,0])==1
+    @test keptwindow(p,3,8;between=[0,0,0,0,1,0,0,0,0])==3
+    @test keptwindow(p,3,8;between=[1,0,0,0,1,0,0,0,0])==2
+    @test keptwindow(p,3,8;between=[1,0,0,0,1,1,0,0,0])==3
+    @test keptwindow(p,3,8;between=[0,0,0,1,0,0,0,0,0])==2
+    @test keptwindow(p,3,8;between=[0,0,0,1,0,0,0,0,1])==3
+    @test keptwindow(p,3,8;between=["","","","","stanza","","","",""])==3
+    @test_throws ArgumentError keptwindow(p,3,3)
+    @test_throws ArgumentError keptwindow(p,1,8)
+    @test_throws ArgumentError keptwindow(p,0,8)
+    @test_throws ArgumentError keptwindow(p,3,8;between=[0,0,0])
+    @test_throws ArgumentError keptwindow(p,3,8;between=[0,0,0,0,missing,0,0,0,0])
+    @test_throws ArgumentError keptwindow(p,3,8;between=0)
+    @test_throws ArgumentError keptwindow(returnplan([1,2,3,1,4,1]),2,5)    # runs of two lines and of one
+    # Every pattern of equal lines through nine positions, with every pair of runs of one group.
+    # Through seven positions also with every choice of breaks between the lines.
+    function patterns(visit,n)
+        t=ones(Int,n)
+        function fill(i,most)
+            i>n && return visit(t)
+            for v in 1:most+1
+                t[i]=v
+                fill(i+1,max(most,v))
+            end
+        end
+        fill(2,1)
+    end
+    pairs=wide=0
+    for n in 3:9
+        patterns(n) do t
+            plan=returnplan(t)
+            plan.count==1 && return
+            for g in plan.groups, i in eachindex(g), j in i+1:length(g)
+                a,b=first(g[i]),last(g[j])
+                @test agrees(plan,t,a,b,nothing)
+                pairs+=1
+                wide+=keptwindow(plan,a,b)>=3
+                n<=7 || continue
+                for mask in 0:2^(n-1)-1
+                    @test agrees(plan,t,a,b,[(mask>>k)&1 for k in 0:n-2])
+                end
+            end
+        end
+    end
+    # Two lines must agree on either side. A B p A B q A B does it in eight lines, with A and B equal
+    # or not. In nine lines a further line stands before it or after it (five patterns each), or three
+    # lines separate the runs, as in B C p A B C q A B (five patterns).
+    @test pairs==1005 && wide==17
+    # Longer texts over few lines, so that long stretches repeat. A fixed sequence of numbers
+    # stands in for a random generator.
+    state=UInt64(184)
+    function pick(k)
+        state=state*0x5851f42d4c957f2d+0x14057b7ef767814f
+        1+Int((state>>33)%UInt64(k))
+    end
+    cases=deeper=0
+    for trial in 1:3000
+        period=pick(4)+1
+        n=5+pick(20)
+        t=[1+(i-1)%period for i in 1:n]                   # a repeating ground of two to five lines
+        pick(3)==1 && (t[pick(n)]=pick(period))           # sometimes disturbed in one place
+        fresh=100
+        for _ in 1:1+pick(4)                              # with runs of one to three lines that occur once
+            i=1+pick(n-2)
+            for k in i:min(n-1,i+pick(3)-1)
+                t[k]=(fresh+=1)
+            end
+        end
+        marks=pick(2)==1 ? nothing : [pick(4)==1 ? 1 : 0 for _ in 1:n-1]
+        plan=returnplan(t)
+        for g in plan.groups, i in eachindex(g), j in i+1:length(g)
+            a,b=last(g[i]),first(g[j])
+            @test agrees(plan,t,a,b,marks)
+            cases+=1
+            deeper+=keptwindow(plan,a,b;between=marks)>=3
+        end
+    end
+    @test cases>500 && deeper>50
+end

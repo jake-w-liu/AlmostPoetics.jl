@@ -161,6 +161,48 @@ function pairchanges(p::ReturnPlan,order)
 end
 
 """
+    keptwindow(plan, a, b; between=nothing)
+
+Exchange the two runs that contain positions `a` and `b` as wholes, and return
+the largest `w` for which every window of `w` neighboring lines occurs as often
+as in the source. Both runs must belong to one group, so every pair of
+neighbors is kept and the result is at least 2 unless `between` forbids it.
+
+Windows of `w` lines keep their counts exactly when the two runs agree in the
+`w-1` lines before them and in the `w-1` lines after them. In `X A p B Y X A q B Y`
+the runs `p` and `q` agree in two lines on either side, so the result is 3.
+A score that adds one term for each window of `w` lines, such as a model that
+reads `w-1` lines back, gives the exchanged text the value of the source.
+
+`between[i]` may name what stands between positions `i` and `i+1`, such as a
+stanza break. It keeps its place when lines move and belongs to every window
+that spans it.
+"""
+function keptwindow(p::ReturnPlan,a::Int,b::Int;between=nothing)
+    r,s = runof(p,a),runof(p,b)
+    check(r!=s,"positions $a and $b lie in the same run")
+    check(p.groupat[last(r)+1]==p.groupat[last(s)+1],"positions $a and $b lie in different groups")
+    n = length(p.lines)
+    if !isnothing(between)
+        check(between isa AbstractVector && length(between)==n-1 && !any(ismissing,between),
+              "provide one nonmissing entry between each two neighboring lines")
+        Base.require_one_based_indexing(between)
+    end
+    same(i,j) = isnothing(between) || between[i]==between[j]    # what follows positions i and j
+    # Inside the runs the lines move and the entries of `between` stay.
+    all(k->same(r[k],s[k]),1:length(r)-1) || return 1
+    width = 1
+    while true
+        i,j = first(r)-width,first(s)-width        # the line `width` places before each run
+        u,v = last(r)+width,last(s)+width          # and the line `width` places after it
+        (min(i,j)>=1 && max(u,v)<=n) || break
+        (p.lines[i]==p.lines[j] && same(i,j) && p.lines[u]==p.lines[v] && same(u-1,v-1)) || break
+        width += 1
+    end
+    width
+end
+
+"""
     pairorders(lines)
 
 Count the distinct sequences that share the first line, the last line and all
