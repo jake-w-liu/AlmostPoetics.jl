@@ -88,6 +88,15 @@ end
 const header = "slot\tid\ttext\timage\tmood\ttheme\tabstraction\tmotif\treason"
 numbers(s) = parse.(Float64,strip.(split(s,',')))
 
+function poolfields(line,row)
+    check(!occursin('\r',line),"embedded carriage return in TSV row $row")
+    isempty(strip(line)) && return nothing
+    parts = strip.(split(line,'\t'))
+    check(length(parts)==9 && all(!isempty,parts),"TSV row $row needs nine nonempty fields")
+    check(islyric(parts[3]),"TSV row $row contains a heading or section marker instead of a lyric")
+    parts
+end
+
 """Read a tab-separated candidate table. Each id is unique. Pass choices by
 line id for dictionary variants. Supply embeddings as comma-separated numbers."""
 function readpool(io::IO, d::Lexicon; choices=Dict())
@@ -95,10 +104,8 @@ function readpool(io::IO, d::Lexicon; choices=Dict())
     out = Candidate[]
     ids = Set{String}()
     for (i,line) in enumerate(eachline(io))
-        check(!occursin('\r',line),"embedded carriage return in TSV row $(i+1)")
-        isempty(strip(line)) && continue
-        parts = strip.(split(line,'\t'))
-        check(length(parts)==9 && all(!isempty,parts),"TSV row $(i+1) needs nine nonempty fields")
+        parts = poolfields(line,i+1)
+        isnothing(parts) && continue
         a,id,s,img,v,t,z,m,r = parts
         slot = tryparse(Int,a)
         check(slot!==nothing && slot>0,"bad slot in row $(i+1)")

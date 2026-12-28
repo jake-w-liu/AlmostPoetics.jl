@@ -48,7 +48,7 @@ end
 | `edit` | Optional pair `[return_position, predecessor_source_position]`. The second index is the position of the desired lead-in in the original. |
 | `brief` | TOML lyric constraints. With a manuscript, validate and write the score. With a pool, select drafts. |
 | `melody` | Optional melody TSV for the brief. A repeated slot must keep the same words and pronunciation. |
-| `pool` | Annotated candidate TSV. Requires a brief. Either a pool or a manuscript is required. |
+| `pool` | Annotated candidate TSV. Requires a brief. Keep headings and section markers out of the text column so each draft line survives import. Either a pool or a manuscript is required. |
 | `pool_readings` | Like `readings`, keyed by candidate ID and then token index. |
 | `top`, `beam` | Number of drafts requested and beam width. Defaults are 3 and 128. Use positive integers with top at most beam, or `beam = "all"` for exhaustive search. A finite beam may prune a solution. |
 | `budget` | Positive integer limiting attempts to extend a draft. Project files default to 250,000 attempts with `beam = "all"` and unlimited attempts with a finite beam. Exhaustion fails the run before publication. |

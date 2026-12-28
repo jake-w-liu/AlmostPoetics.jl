@@ -170,3 +170,5 @@ end
 stats()
 
 @show survivalgraphs[] constrained[] witnesses[] manyties[] maxattempts[] budgets[]
+
+@show jointgraphs()

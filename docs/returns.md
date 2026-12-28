@@ -68,4 +68,4 @@ To change several lead-ins together use `linkassignment(plan, links, [5=>8,7=>2]
 
 In the [English example](../examples/linked.jl), moving line 8 into position 4 requires moving its partner from position 6 to position 2. Asking at the same time for line 6 to stay where it was is impossible. Either instruction on its own is feasible.
 
-For a separate exhaustive audit on small alphabets, run `julia --project=. benchmark/relations.jl`. It tests all equality patterns through eight positions and additional constructed cases by enumerating singleton permutations.
+For a separate exhaustive audit on small alphabets, run `julia --project=. benchmark/relations.jl`. It tests all equality patterns through eight positions and additional constructed cases by enumerating singleton permutations. It also checks four simultaneous requests against all 32,768 undirected graphs on six movable lines. The requests leave only two ways to fill the remaining positions, so each graph can be checked directly against both orders.

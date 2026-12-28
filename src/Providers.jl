@@ -6,10 +6,8 @@ function projecttexts(inputs)
         io=IOBuffer(inputs["pool"])
         check(readline(io)==header,"expected TSV header $header")
         for (i,line) in enumerate(eachline(io))
-            isempty(strip(line)) && continue
-            parts=strip.(split(line,'\t'))
-            check(!occursin('\r',line) && length(parts)==9 && all(!isempty,parts),
-                  "TSV row $(i+1) needs nine nonempty fields")
+            parts=poolfields(line,i+1)
+            isnothing(parts) && continue
             push!(lines,parts[3])
         end
     end

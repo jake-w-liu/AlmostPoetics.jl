@@ -88,6 +88,9 @@ An override matches the complete segment. To mark only a word inside an
 unspaced phrase, use `japaneseruby`. It accepts the explicit full-width
 `｜base《kana》` form, with no spaces inside. It keeps blank lines, punctuation
 and capitalization in `.lines`. A whole-segment override still takes priority.
+When the reader cannot cover a segment, it keeps the marked readings and
+uses literal kana for the rest if possible. For example, `｜は《わ》ゔ` reads
+`わ ゔ`. An unknown unmarked kanji leaves the segment unresolved.
 
 ```julia
 r = japaneseruby(["｜瞳《め》を閉じる。", "", "｜瞳《ひとみ》"])

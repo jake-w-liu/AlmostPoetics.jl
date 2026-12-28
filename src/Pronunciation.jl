@@ -118,9 +118,11 @@ function rhymekind(a::Scan, b::Scan)
     shared ? :slant : :none
 end
 
+# The exported draft and its later import must retain the same lyric slots.
+islyric(s) = !isempty(s) && !startswith(s,"#") && !occursin(r"^\[[^\]]+\]$",s)
+
 """Read a clean lyric. Ignore blank lines, Markdown headings and [section] markers."""
 function readlyrics(io::IO)
-    [String(strip(x)) for x in eachline(io) if !isempty(strip(x)) &&
-         !startswith(strip(x),"#") && !occursin(r"^\s*\[[^\]]+\]\s*$",x)]
+    [String(s) for s in Iterators.map(strip,eachline(io)) if islyric(s)]
 end
 readlyrics(path::AbstractString) = open(readlyrics,path)

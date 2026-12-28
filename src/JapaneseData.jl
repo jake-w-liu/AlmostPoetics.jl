@@ -23,7 +23,7 @@ function unidic_rows(request, python)
     out
 end
 
-function unidic_reading(word, row)
+function unidic_reading(word, row, literal=word)
     fields = split(row,'\t'; keepempty=true)
     check(length(fields)==3 && fields[1]==word, "invalid Japanese reader response")
     _,status,pron = fields
@@ -37,9 +37,10 @@ function unidic_reading(word, row)
     else
         check(status=="unknown" && isempty(pron),"invalid Japanese reading status")
     end
-    # The literal full-width kana path is exactly the ordinary scanner's rule.
-    if occursin(r"\A[ぁ-ゔァ-ヴー]+\z",word)
-        return "literal",kanareading(word)
+    # If UniDic cannot cover the whole segment, preserve any ruby inside
+    # the literal kana fallback. An unmarked unknown kanji stays unresolved.
+    if occursin(r"\A[ぁ-ゔァ-ヴー]+\z",literal)
+        return (literal==word ? "literal" : "mixed"),kanareading(literal)
     end
     "unknown",nothing
 end
@@ -79,12 +80,14 @@ function japaneseruby(lines; overrides=japanese(), python=japanese_python())
     japanese_batch(lines,overrides,python,true)
 end
 
+const rubyspan = r"｜([\p{L}\p{M}\p{N}]+)《([ぁ-ゔァ-ヴー]+)》"
+
 function rubyline(raw)
     buf=IOBuffer()
     marks=String[]
     pos=firstindex(raw)
     n=0
-    for m in eachmatch(r"｜([\p{L}\p{M}\p{N}]+)《([ぁ-ゔァ-ヴー]+)》",raw)
+    for m in eachmatch(rubyspan,raw)
         prefix=SubString(raw,pos,prevind(raw,m.offset))
         check(!occursin(r"[｜《》]",prefix),"malformed Japanese ruby markup")
         word,pron=m.captures
@@ -103,7 +106,7 @@ end
 
 function japanese_batch(lines,overrides,python,ruby)
     check(overrides isa Lexicon{:japanese},"expected a Japanese override dictionary")
-    items=Tuple{Int,Int,String}[]
+    items=Tuple{Int,Int,String,String}[]
     plain=String[]
     input=IOBuffer()
     collection=lines isa AbstractString ? (lines,) : lines
@@ -116,8 +119,11 @@ function japanese_batch(lines,overrides,python,ruby)
         words=tokens(:japanese,text)
         isempty(words) && continue
         println(input, wordkey(text), '\t', marks, '\t', join(words,'\t'))
+        # Spelling and supplied reading each occupy one uninterrupted span,
+        # so substituting the reading leaves the segment boundaries intact.
+        literal=isempty(marks) ? words : tokens(:japanese,replace(line,rubyspan=>s"\2"))
         for (k,w) in enumerate(words)
-            push!(items,(i,k,w))
+            push!(items,(i,k,w,literal[k]))
         end
     end
     check(!isempty(items),"Japanese input has no reading segments")
@@ -126,13 +132,13 @@ function japanese_batch(lines,overrides,python,ruby)
     unknown=Set{String}()
     report=IOBuffer()
     println(report,"line\tsegment\ttext\tstatus\tpronunciation")
-    for (i,k,word) in items
+    for (i,k,word,literal) in items
         row=readline(rows)
         if haskey(overrides,word)
             check(startswith(row,word*"\t"),"Japanese reader lost alignment")
             status,pron="override",join(readings(d,word)," / ")
         else
-            status,r=unidic_reading(word,row)
+            status,r=unidic_reading(word,row,literal)
             if isnothing(r)
                 push!(unknown,word)
                 pron=""

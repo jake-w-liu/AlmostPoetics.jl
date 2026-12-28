@@ -68,3 +68,29 @@ function preserving(p,orders,links)
         @assert est.attempts==0 && length(orders)==1
     end
 end
+
+# Place four donors in six slots. Only positions 4 and 12 remain to fill
+# with sources 8 and 10. Both possible permutations move all six lines.
+# Test every simple undirected graph on those lines, including graphs with
+# isolated vertices. Compute the surviving orders by transporting whole sets.
+function jointgraphs()
+    p=returnplan([1,2,1,3,1,4,1,5,1,6,1,7,1])
+    requests=[3=>4,7=>12,9=>6,11=>2]
+    orders=[collect(1:13),collect(1:13)]
+    orders[1][2:2:12]=[4,8,12,6,2,10]
+    orders[2][2:2:12]=[4,10,12,6,2,8]
+    edges=[(i,j) for i in 2:2:12 for j in i+2:2:12]
+    counts=zeros(Int,3)
+    for mask in 0:(2^length(edges)-1)
+        links=Set(e for (j,e) in enumerate(edges) if !iszero(mask & (1<<(j-1))))
+        valid=filter(o->Set(minmax(o[i],o[j]) for (i,j) in links)==links,orders)
+        result=linkassignment(p,links,requests)
+        @assert isnothing(result)==isempty(valid)
+        if !isnothing(result)
+            @assert result.completions==result.minima==length(valid)
+            @assert result.changed==6 && result.order in valid
+        end
+        counts[length(valid)+1]+=1
+    end
+    (;tested=sum(counts),impossible=counts[1],unique=counts[2],tied=counts[3])
+end

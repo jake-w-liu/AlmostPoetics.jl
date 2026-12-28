@@ -122,3 +122,17 @@ end
         @test_throws ArgumentError readpool(IOBuffer(s),japanese())
     end
 end
+
+@testset "Candidates survive manuscript parsing" begin
+    d = lexicon(IOBuffer("rain R EY1 N"))
+    row(w) = AlmostPoetics.header*"\n1\ta\t$w\t1\t0\t1\t0\t-\tweather\n"
+    for marker in ("[Rain]", "  # Rain ", "#Rain")
+        @test isempty(readlyrics(IOBuffer(marker)))
+        @test_throws "TSV row 2" readpool(IOBuffer(row(marker)),d)
+        @test_throws "TSV row 2" AlmostPoetics.projecttexts(Dict("pool"=>row(marker)))
+    end
+    for text in ("Rain", "Rain [rain]", "Rain #")
+        candidate = only(readpool(IOBuffer(row(text)),d))
+        @test readlyrics(IOBuffer(candidate.scan.text)) == [text]
+    end
+end

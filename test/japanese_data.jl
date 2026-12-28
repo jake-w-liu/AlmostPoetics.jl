@@ -19,6 +19,9 @@
     status, r = AlmostPoetics.unidic_reading("キャット","キャット\tunknown\t")
     @test status == "literal"
     @test AlmostPoetics.readingtext(r) == "きゃ っ と"
+    status, r = AlmostPoetics.unidic_reading("はゔ","はゔ\tunknown\t","わゔ")
+    @test status == "mixed" && AlmostPoetics.readingtext(r) == "わ ゔ"
+    @test AlmostPoetics.unidic_reading("は𠮷","は𠮷\tunknown\t","わ𠮷") == ("unknown",nothing)
     d = japanese(IOBuffer("窓 まど\n今日 きょう\n今日 こんにち\n"))
     @test AlmostPoetics.japanese_dictionary(d) == "今日\tきょう\n今日\tこんにち\n窓\tまど\n"
 end
@@ -58,5 +61,16 @@ if get(ENV,"ALMOSTPOETICS_TEST_JAPANESE","")=="1"
         @test scanline(t.lexicon,t.lines[4]).count == 5
         @test scanline(japanese(IOBuffer(t.dictionary)),"瞳";choices=Dict(1=>1)).count == 1
         @test scanline(t.lexicon,"瞳";choices=Dict(1=>2)).count == 3
+
+        # UniDic has no fallback pronunciation for ゔ. Preserve the supplied
+        # reading before it, including multiple marks in a single segment.
+        fallback = japaneseruby(["｜は《わ》ゔ、｜花《はな》｜目《め》ゔ", "｜は《わ》𠮷"])
+        @test fallback.lines == ["はゔ、花目ゔ", "は𠮷"]
+        @test occursin("1\t1\tはゔ\tmixed\tわ ゔ\n",fallback.report)
+        for lex in (fallback.lexicon,japanese(IOBuffer(fallback.dictionary)))
+            @test readings(lex,"はゔ")==["わ ゔ"]
+            @test readings(lex,"花目ゔ")==["は な め ゔ"]
+            @test ismissing(scanline(lex,"は𠮷").count)
+        end
     end
 end
