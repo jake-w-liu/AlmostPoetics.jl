@@ -4,15 +4,26 @@ const witnesses=Ref(0)
 const manyties=Ref(0)
 const maxattempts=Ref(0)
 const budgets=Ref(0)
+# Both readings of a link are audited. With fixed copies an order must carry the
+# whole edge set onto itself. With shared copies the two lines at each linked
+# pair of positions must be a pair of lines that some link joins in the source.
 function preserving(p,orders,links)
+    preserving(p,orders,links,:fixed)
+    preserving(p,orders,links,:shared)
+end
+function preserving(p,orders,links,copies)
     survivalgraphs[]+=1
-    # Compare full transported edge sets for each independently generated legal order.
     source=Set(links)
+    partners=Set{Tuple{Int,Int}}()
+    for (i,j) in links
+        push!(partners,(p.lines[i],p.lines[j]),(p.lines[j],p.lines[i]))
+    end
     valid=Vector{Int}[]
     for o in orders
-        if Set(minmax(o[i],o[j]) for (i,j) in links)==source
-            push!(valid,o)
-        end
+        kept=copies===:fixed ? Set(minmax(o[i],o[j]) for (i,j) in links)==source :
+             all(((i,j),)->(p.lines[o[i]],p.lines[o[j]]) in partners,links)
+        kept && push!(valid,o)
+        @assert kept==linkskept(p,links,o;copies)
     end
     costs=Dict{Tuple{Int,Int},Int}()
     optimal=typemax(Int)
@@ -34,7 +45,7 @@ function preserving(p,orders,links)
             tied+=1
         end
     end
-    est=linkorders(p,(i=>j for (i,j) in vcat(reverse.(links),links)))
+    est=linkorders(p,(i=>j for (i,j) in vcat(reverse.(links),links));copies)
     @assert est.count==length(valid) (p,est,valid,links)
     @assert est.options==costs (p,est,costs,links)
     maxattempts[]=max(maxattempts[],est.attempts)
@@ -48,24 +59,25 @@ function preserving(p,orders,links)
         manyties[]+=tied>1
     end
     for ((i,j),cost) in costs
-        chosen=linkorders(p,links;target=i=>j)
+        chosen=linkorders(p,links;target=i=>j,copies)
         @assert chosen.witness in valid
         @assert chosen.witness[i-1]==j && sum(chosen.witness.!=eachindex(chosen.witness))==cost
         @assert chosen.options==costs && chosen.count==length(valid)
     end
     if est.attempts>1
         budgets[]+=1
-        r=linkorders(p,links; budget=est.attempts)
+        r=linkorders(p,links; budget=est.attempts,copies)
         @assert r.count==est.count && r.options==est.options && r.attempts==est.attempts
         err=try
-            linkorders(p,links; budget=est.attempts-1)
+            linkorders(p,links; budget=est.attempts-1,copies)
             nothing
         catch x
             x
         end
         @assert err isa ArgumentError && occursin("exceeded",err.msg)
     else
-        @assert est.attempts==0 && length(orders)==1
+        # Groups that no link touches are counted in closed form, without placements.
+        @assert est.attempts==0
     end
 end
 

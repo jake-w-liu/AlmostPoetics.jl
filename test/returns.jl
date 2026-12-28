@@ -90,3 +90,77 @@ end
     @test only(relaylinks(["a b a b a","a b a b b"];minimum=3)).width==3
     @test isempty(relaylinks(["a b a b a","a b a b b"];minimum=4))
 end
+
+@testset "All orders with the same adjacent pairs" begin
+    # A B A C C A and A C C A B A share both ends and all pair counts.
+    @test pairorders([1,2,1,3,3,1])==2 && returnplan([1,2,1,3,3,1]).count==1
+    @test pairorders(["a"])==1 && pairorders(["a","b"])==1 && pairorders(["a","a","a"])==1
+    # Two passages between the same repeated lines: fixing these lines loses nothing.
+    @test pairorders([1,2,9,3,9,4,9])==2==returnplan([1,2,9,3,9,4,9]).count
+    # Every sequence of up to six lines over three different lines, against all
+    # distinct arrangements of its lines.
+    function arrangements(x)
+        length(x)<=1 && return Set([copy(x)])
+        out=Set{Vector{Int}}()
+        for v in unique(x)
+            i=findfirst(==(v),x)
+            for rest in arrangements(vcat(x[1:i-1],x[i+1:end]))
+                push!(out,vcat([v],rest))
+            end
+        end
+        out
+    end
+    pairs(x)=sort!([(x[i-1],x[i]) for i in 2:length(x)])
+    cases=0; larger=0
+    for n in 1:6, code in 0:3^n-1
+        x=[1+div(code,3^(k-1))%3 for k in 1:n]
+        want=count(y->y[1]==x[1] && y[end]==x[end] && pairs(y)==pairs(x),arrangements(x))
+        got=pairorders(x)
+        cases+=1
+        larger+=got>returnplan(x).count
+        @test got==want>=returnplan(x).count
+    end
+    @test cases==1092 && larger>50
+    @test_throws ArgumentError pairorders(Int[])
+end
+
+@testset "Exchanges that break adjacent pairs" begin
+    # Two runs of three lines between copies of one refrain: 2 3 4 and 5 6 7.
+    x=[1,9,2,3,4,9,5,6,7,9]
+    p=returnplan(x)
+    @test p.count==2
+    full=exchange(p,3,7)
+    @test full==[1,2,7,8,9,6,3,4,5,10] && full==returnedit(p,10,5).order
+    @test pairchanges(p,full)==0 && pairchanges(p,collect(1:10))==0
+    # First lines only: 9 5 3 4 9 and 9 2 6 7 9. The pairs 5 3 and 2 6 are new.
+    head=exchange(p,4,8;offsets=[1])
+    @test head==[1,2,7,4,5,6,3,8,9,10] && pairchanges(p,head)==2
+    # Middle lines only: both neighbours of each moved line are new, four pairs.
+    @test pairchanges(p,exchange(p,3,9;offsets=[2]))==4
+    # First and last line: the middle line stays between two strangers.
+    @test pairchanges(p,exchange(p,3,9;offsets=[1,3]))==4
+    @test pairchanges(p,exchange(p,3,9;offsets=[2,3]))==2
+    @test exchange(p,3,9;offsets=[3,1,2])==full
+    # Every partial exchange keeps the repeated lines and the endpoints in place.
+    for places in ([1],[2],[3],[1,2],[1,3],[2,3])
+        o=exchange(p,3,7;offsets=places)
+        @test o[[1,2,6,10]]==[1,2,6,10] && sum(o.!=1:10)==2 * length(places)
+        cuts=count(k->(k in places)!=(k+1 in places),1:2)
+        @test pairchanges(p,o)==2 * cuts
+    end
+    # Pairs are counted with multiplicity. The source 1 2 1 2 3 has the pair
+    # 1 2 twice and the pairs 2 1 and 2 3 once.
+    q=returnplan([1,2,1,2,3])
+    @test pairchanges(q,[1,2,3,4,5])==0
+    @test pairchanges(q,[1,4,3,2,5])==0
+    @test pairchanges(q,[3,2,5,4,1])==1    # 1 2 3 2 1: only the pair 3 2 is new
+    @test pairchanges(q,[2,1,4,3,5])==2    # 2 1 2 1 3: a second 2 1, and 1 3
+    @test_throws ArgumentError exchange(p,3,4)
+    @test_throws ArgumentError exchange(p,2,7)
+    @test_throws ArgumentError exchange(p,3,7;offsets=[4])
+    @test_throws ArgumentError exchange(p,3,7;offsets=[1,1])
+    @test_throws ArgumentError exchange(p,3,7;offsets=Int[])
+    @test_throws ArgumentError exchange(p,10,3)
+    @test_throws ArgumentError exchange(returnplan([1,2,3,1,4,1]),2,5)
+    @test_throws ArgumentError pairchanges(p,[1,2,3])
+end

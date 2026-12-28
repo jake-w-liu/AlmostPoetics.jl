@@ -127,39 +127,60 @@ function linkretention(p::ReturnPlan, links; independent::Bool=false)
 end
 
 """
-    linkorders(plan, links; target=nothing, budget=250_000)
+    linkskept(plan, links, order; copies=:shared)
 
-Keep the undirected link graph exactly. Count all surviving orders, and for
-each *alternative* (return, donor) report its minimum cost in `options`.
+Test whether the text `plan.lines[order]` keeps every link. A link between two
+positions says that the lines standing there rhyme. The text keeps it if the two
+lines that now stand at these positions are again a pair that the source links.
+A repeated line is the same line wherever it stands, so with `copies=:shared` a
+link recorded at one of its copies holds for all of them. `copies=:fixed` ties
+each copy to its own position and can reject a text whose rhymes are intact.
+Only the links are tested, not the other conditions on a legal order.
+"""
+function linkskept(p::ReturnPlan,links,order;copies::Symbol=:shared)
+    graph = linkgraph(p,links,1)
+    check(order isa AbstractVector{Int} && length(order)==length(p.lines) && isperm(order),
+          "expected a permutation of the positions")
+    key,partners = linkpartners(p,graph,copies)
+    all(i->all(j->(key[order[i]],key[order[j]]) in partners,graph[i]),eachindex(graph))
+end
+
+"""
+    linkorders(plan, links; target=nothing, budget=250_000, copies=:shared)
+
+Count the legal orders whose text keeps every link, as `linkskept` defines it,
+and for each *alternative* (return, donor) report its minimum cost in `options`.
 `witness` is one least-change order changing a lead-in or `nothing` if none
 exists. Set `target = i => j` for a witness specifically placing source j
 before return i. An infeasible target gives `nothing` for the witness. The
 count and costs still cover all legal orders. The original lead-in is allowed.
-Search is exact, potentially factorial. The limit counts candidate
-run placements. Exceeding it raises an error, never a partial answer.
+Groups of runs that no link connects are searched separately, and a group
+without links is counted in closed form. The search within one connected part
+is exact and can take factorial time. The limit counts candidate run
+placements. Exceeding it raises an error, never a partial answer.
 """
-function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
+function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000,copies::Symbol=:shared)
     if !isnothing(target)
         check(target isa Pair{Int,Int},"expected target = return => source")
         returngroup(p,first(target))
         check(1<=last(target)<=length(p.lines),"invalid source position")
     end
-    searchgraph(p,linkgraph(p,links,budget),target,budget,nothing)
+    searchgraph(p,linkgraph(p,links,budget),target,budget,nothing,copies)
 end
 
 """
-    linkassignment(plan, links, requests; budget=250_000)
+    linkassignment(plan, links, requests; budget=250_000, copies=:shared)
 
-Impose every requested return => source pair simultaneously while preserving
-the entire undirected graph of rhyme partners. As in `returnassignment`, the
+Impose every requested return => source pair simultaneously while the text
+keeps every link, as `linkskept` defines it. As in `returnassignment`, the
 result gives a minimum-change index `order`, the number of positions `changed`,
 the exact number of `completions` and the number of `minima`. An impossible
 combination gives `nothing`. Duplicate requests are allowed. Invalid indices,
 malformed links and exhausted budgets raise errors. With no links the direct
 assignment calculation suffices. Otherwise the placement budget applies to
-the exact search, which can take factorial time.
+the exact search, which can take factorial time within one connected part.
 """
-function linkassignment(p::ReturnPlan,links,requests;budget=250_000)
+function linkassignment(p::ReturnPlan,links,requests;budget=250_000,copies::Symbol=:shared)
     check(applicable(iterate,requests),"expected an iterable of return => source pairs")
     # Consume generators once. Validate every request, including a trailing
     # malformed request after an earlier conflict.
@@ -170,10 +191,10 @@ function linkassignment(p::ReturnPlan,links,requests;budget=250_000)
     end
     unconstrained = returnassignment(p,pairs)
     graph = linkgraph(p,links,budget)
+    check(copies in (:shared,:fixed),"copies must be :shared or :fixed")
     isnothing(unconstrained) && return nothing
     all(isempty,graph) && return unconstrained
-    required = Dict(i-1=>s for (i,s) in pairs)
-    searchgraph(p,graph,nothing,budget,required)
+    searchgraph(p,graph,nothing,budget,pairs,copies)
 end
 
 function linkgraph(p,links,budget)
@@ -187,25 +208,143 @@ function linkgraph(p,links,budget)
     graph
 end
 
-function searchgraph(p,graph,target,budget,required)
-    slots = [r for group in p.groups if length(group)>1 for r in group]
+# Two lines are partners if the source links them. With shared copies a line is
+# named by its identity, so every copy of a repeated line carries the partners
+# of all copies. With fixed copies a line is named by its position.
+function linkpartners(p,graph,copies)
+    check(copies in (:shared,:fixed),"copies must be :shared or :fixed")
+    key = copies===:shared ? p.lines : collect(eachindex(p.lines))
+    partners = Set{Tuple{Int,Int}}()
+    for i in eachindex(graph), j in graph[i]
+        push!(partners,(key[i],key[j]))
+    end
+    key,partners
+end
+
+function searchgraph(p,graph,target,budget,requests,copies)
+    n = length(p.lines)
+    key,partners = linkpartners(p,graph,copies)
+    # Only groups with several runs can move. A link constrains at most two of
+    # them, so groups that no link joins can be searched one after the other.
+    home = zeros(Int,n)
+    for (g,runs) in enumerate(p.groups)
+        length(runs)>1 || continue
+        for r in runs
+            home[r] .= g
+        end
+    end
+    parent = collect(eachindex(p.groups))
+    function root(g)
+        while parent[g]!=g
+            g = parent[g] = parent[parent[g]]
+        end
+        g
+    end
+    linked = falses(length(p.groups))
+    for i in 1:n, j in graph[i]
+        a,b = home[i],home[j]
+        a==0 && continue
+        linked[a] = true
+        b==0 || root(a)==root(b) || (parent[root(a)] = root(b))
+    end
+    parts = Dict{Int,Vector{Int}}()
+    for g in eachindex(p.groups)
+        length(p.groups[g])>1 && push!(get!(parts,root(g),Int[]),g)
+    end
+    required = isnothing(requests) ? nothing : Dict(i-1=>s for (i,s) in requests)
+    order = collect(1:n)
+    count = big(1)
+    minima = big(1)
+    options = Dict{Tuple{Int,Int},Int}()
+    witness = nothing
+    best = n+1
+    attempts = changed = 0
+    aim = isnothing(target) ? 0 : home[first(target)-1]
+    if !isnothing(target) && aim==0
+        # A return behind a fixed line keeps its lead-in in every legal order.
+        last(target)==first(target)-1 && (witness = collect(1:n); best = 0)
+    end
+    for k in sort!(collect(keys(parts)))
+        groups = parts[k]
+        g = first(groups)
+        if length(groups)==1 && !linked[g]
+            # No link touches this group, so the closed forms of the unlinked case hold.
+            runs = p.groups[g]
+            if isnothing(required)
+                count *= factorial(big(length(runs)))
+                for r in runs
+                    i = last(r)+1
+                    insorted(i,p.returns) || continue
+                    for d in runs
+                        d==r && continue
+                        options[i,last(d)] = 2 * length(r)
+                        if isnothing(target) && 2 * length(r)<best
+                            best = 2 * length(r)
+                            witness = returnedit(p,i,last(d)).order
+                        end
+                    end
+                end
+                if aim==g
+                    i,s = target
+                    if s==i-1
+                        witness = collect(1:n); best = 0
+                    elseif 1<=s<n && p.groupat[s+1]==g
+                        witness = returnedit(p,i,s).order
+                    end
+                end
+            else
+                part = returnassignment(p,[i=>s for (i,s) in requests if p.groupat[i]==g])
+                count *= div(part.completions,div(p.count,factorial(big(length(runs)))))
+                minima *= part.minima
+                changed += part.changed
+                for r in runs
+                    order[r] = part.order[r]
+                end
+            end
+            continue
+        end
+        slots = [r for h in groups for r in p.groups[h]]
+        found = searchpart!(order,p,graph,key,partners,slots,target,budget-attempts,required,copies===:fixed,
+                            (isnothing(requests) ? "linkorders" : "linkassignment")*" exceeded $budget candidate placements")
+        attempts += found.attempts
+        count *= found.count
+        if isnothing(required)
+            merge!(options,found.options)
+            if !isnothing(found.witness) && (isnothing(target) ? found.best<best : aim in groups)
+                best,witness = found.best,found.witness
+            end
+        else
+            found.count==0 && return nothing
+            minima *= found.minima
+            changed += found.best
+            for r in slots
+                order[r] = found.witness[r]
+            end
+        end
+    end
+    isnothing(required) || return (;order,changed,completions=count,minima)
+    (;count,options,witness,attempts)
+end
+
+# Exhaustive search over the runs of one connected part. All other positions
+# keep their own lines, and `order` is returned to the identity at the end.
+function searchpart!(order,p,graph,key,partners,slots,target,budget,required,degrees,message)
     # Put strongly constrained runs first. Unassigned destinations map to 0.
     sort!(slots;by=r->-sum(i->length(graph[i]),r))
-    order = collect(eachindex(p.lines))
     for r in slots
         order[r] .= 0
     end
     used = falses(length(order))
     choices = zeros(Int,length(slots))
     options = Dict{Tuple{Int,Int},Int}()
+    returns = [last(r)+1 for r in slots if insorted(last(r)+1,p.returns)]
     n = length(slots)
     count = big(0)
     minima = big(0)
     best = length(order)+1
     witness = nothing
     attempts = changed = 0
-    # Explicit stack, one level per movable slot. A bijection that carries
-    # each edge to an edge is onto the finite edge set. Nonedges need no scan.
+    # Explicit stack, one level per movable slot.
     depth = 1
     while depth>0
         if depth==n+1
@@ -221,7 +360,7 @@ function searchgraph(p,graph,target,budget,required)
                 depth -= 1
                 continue
             end
-            for i in p.returns
+            for i in returns
                 j = order[i-1]
                 j==i-1 && continue
                 options[i,j] = min(get(options,(i,j),changed),changed)
@@ -253,10 +392,7 @@ function searchgraph(p,graph,target,budget,required)
             depth -= 1
             continue
         end
-        if attempts>=budget
-            name = isnothing(required) ? "linkorders" : "linkassignment"
-            throw(ArgumentError("$name exceeded $budget candidate placements"))
-        end
+        attempts>=budget && throw(ArgumentError(message))
         attempts += 1
         choices[depth] = k
         donor = runs[k]
@@ -268,12 +404,13 @@ function searchgraph(p,graph,target,budget,required)
         order[r] = donor
         used[first(donor)] = true
         r!=donor && (changed+=length(r))
-        all(i->length(graph[i])==length(graph[order[i]]) &&
-               all(j->order[j]==0 || order[j] in graph[order[i]],graph[i]),r) && (depth+=1)
+        # Fixed copies make a legal order a bijection that carries each link to
+        # a link, so the number of partners must agree as well.
+        all(i->(!degrees || length(graph[i])==length(graph[order[i]])) &&
+               all(j->order[j]==0 || (key[order[i]],key[order[j]]) in partners,graph[i]),r) && (depth+=1)
     end
-    if !isnothing(required)
-        return isnothing(witness) ? nothing :
-               (order=witness,changed=best,completions=count,minima=minima)
+    for r in slots
+        order[r] = r
     end
-    (;count,options,witness,attempts)
+    (;count,options,witness,best,minima,attempts)
 end

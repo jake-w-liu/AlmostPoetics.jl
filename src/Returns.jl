@@ -100,6 +100,133 @@ function returnedit(p::ReturnPlan,i::Int,source::Int)
 end
 
 """
+    exchange(plan, a, b; offsets=nothing)
+
+Exchange the runs that contain positions `a` and `b`. Both must belong to one
+group. Without `offsets` every line of the two runs moves, and all adjacent
+pairs are kept. With `offsets`, only the lines at these places within the runs
+trade places, 1 being the first line of a run. Such a partial exchange keeps
+the repeated lines, the endpoints and the label of each position. It breaks
+adjacent pairs wherever a line that moved meets one that stayed. Returns an
+index permutation. Count what it breaks with `pairchanges`.
+"""
+function exchange(p::ReturnPlan,a::Int,b::Int;offsets=nothing)
+    r,s = runof(p,a),runof(p,b)
+    check(r!=s,"positions $a and $b lie in the same run")
+    check(p.groupat[last(r)+1]==p.groupat[last(s)+1],"positions $a and $b lie in different groups")
+    places = isnothing(offsets) ? collect(eachindex(r)) : collect(offsets)
+    check(!isempty(places) && all(k->k isa Int && 1<=k<=length(r),places) && allunique(places),
+          "offsets must be distinct places between 1 and $(length(r))")
+    order = collect(eachindex(p.lines))
+    for k in places
+        order[r[k]],order[s[k]] = s[k],r[k]
+    end
+    order
+end
+
+# The run that contains a position. Its group is stored at the anchor behind it.
+function runof(p::ReturnPlan,i::Int)
+    check(1<=i<=length(p.lines),"invalid position $i")
+    for k in i+1:length(p.lines)
+        isempty(p.runat[k]) && continue
+        check(i in p.runat[k],"position $i lies in no run")
+        return p.runat[k]
+    end
+    check(false,"position $i lies in no run")
+end
+
+"""
+    pairchanges(plan, order)
+
+Count the adjacent pairs of lines in the text `plan.lines[order]` that the
+source does not contain, with multiplicity. A pair that the source contains
+twice may occur twice. The result is zero exactly when all ordered adjacent
+pair counts are kept.
+"""
+function pairchanges(p::ReturnPlan,order)
+    check(order isa AbstractVector{Int} && length(order)==length(p.lines) && isperm(order),
+          "expected a permutation of the positions")
+    spare = Dict{Tuple{Int,Int},Int}()
+    for i in 2:length(order)
+        pair = (p.lines[i-1],p.lines[i])
+        spare[pair] = get(spare,pair,0)+1
+    end
+    missing = 0
+    for i in 2:length(order)
+        pair = (p.lines[order[i-1]],p.lines[order[i]])
+        left = get(spare,pair,0)
+        left==0 ? (missing += 1) : (spare[pair] = left-1)
+    end
+    missing
+end
+
+"""
+    pairorders(lines)
+
+Count the distinct sequences that share the first line, the last line and all
+ordered adjacent-pair counts of `lines`, wherever the repeated lines stand.
+`returnplan` counts the part of this class in which every repeated line keeps
+its position, so its count never exceeds this one. `A B A C C A` has two such
+sequences, itself and `A C C A B A`, and one order with the repeated lines fixed.
+
+A line that occurs once keeps both neighbors, so a passage of such lines moves as
+one labeled edge between two repeated lines. The sequences are the Eulerian trails
+of this graph from the first line to the last. The count follows from the number
+of spanning trees toward one vertex and the factorials of the out-degrees. Equal
+neighbors without a passage between them cannot be told apart and are divided out.
+"""
+function pairorders(lines::AbstractVector)
+    p = returnplan(lines)
+    x,n = p.lines,length(p.lines)
+    n==1 && return big(1)
+    repeated = falses(n)
+    repeated[p.returns] .= true
+    for i in p.returns
+        repeated[findfirst(==(x[i]),x)] = true
+    end
+    anchors = [i for i in 1:n if i==1 || i==n || repeated[i]]
+    vertex = Dict{Int,Int}()
+    for i in anchors
+        get!(vertex,x[i],length(vertex)+1)
+    end
+    v = length(vertex)
+    arcs = zeros(Int,v,v)
+    direct = Dict{Tuple{Int,Int},Int}()
+    for (a,b) in zip(anchors,Iterators.drop(anchors,1))
+        s,t = vertex[x[a]],vertex[x[b]]
+        arcs[s,t] += 1
+        b==a+1 && (direct[(s,t)] = get(direct,(s,t),0)+1)
+    end
+    # Close the trail with one more arc from the last line to the first.
+    arcs[vertex[x[n]],vertex[x[1]]] += 1
+    total = big(1)
+    for s in 1:v
+        total *= factorial(big(sum(arcs[s,:])-1))
+    end
+    # Spanning trees toward the first vertex: the determinant of the Laplacian
+    # without its first row and column, by fraction-free elimination.
+    m = BigInt[(s==t ? sum(arcs[s,:])-arcs[s,s] : -arcs[s,t]) for s in 2:v, t in 2:v]
+    last = big(1)
+    for k in 1:v-1
+        pivot = findfirst(!iszero,m[k:end,k])
+        isnothing(pivot) && return big(0)
+        if pivot>1
+            m[[k,k+pivot-1],:] = m[[k+pivot-1,k],:]
+            total = -total
+        end
+        for i in k+1:v-1, j in k+1:v-1
+            m[i,j] = div(m[i,j]*m[k,k]-m[i,k]*m[k,j],last)
+        end
+        last = m[k,k]
+    end
+    total *= last
+    for c in values(direct)
+        total = div(total,factorial(big(c)))
+    end
+    total
+end
+
+"""
     returncontrast(plan, i, images)
 
 Pick the admissible predecessor furthest in cosine distance from the original
