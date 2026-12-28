@@ -101,6 +101,10 @@ include(joinpath(@__DIR__, "..", "examples", "mandarin.jl"))
         pool = readpool(IOBuffer(pooltext),d;choices=Dict("rain"=>Dict(1=>"yu3")))
         best = only(compose(b,pool;beam=nothing))
         scans = [c.scan for c in best.lines]
+        perf = readingprofile(b,best)
+        @test perf.jumps == [1,1]
+        @test perf.mood_changes ≈ [0.2,0.2]
+        @test perf.mean_mood_change ≈ 0.2
         @test getproperty.(best.lines,:id)==["fish","rain"]
         @test_throws ArgumentError compose(readbrief(merge(cfg,Dict("forbidden"=>["魚"]))),pool)
         out = review(cfg,pool;melody)
@@ -140,15 +144,23 @@ include(joinpath(@__DIR__, "..", "examples", "mandarin.jl"))
         b, paths = drafts()
         @test length(paths)==2
         for p in paths
-            @test jump_error(p,1:3,b.target) ≈ statistics(b,p).jump_error
+            @test readingprofile(b,p).jump_error ≈ statistics(b,p).jump_error
+            forward = readingprofile(b,p;order=[1,2,3,1])
+            back = readingprofile(b,p;order=[1,3,2,1])
+            @test forward.jumps ≈ reverse(back.jumps)
+            @test forward.mean_mood_change == 0
+            @test readingprofile(b,p;order=[1]).jump_error == 0
+            for invalid in (Int[],[true],[1,4],[1,0])
+                @test_throws ArgumentError readingprofile(b,p;order=invalid)
+            end
             for target in 0.0:0.05:1.0
-                @test jump_error(p,[1,2,3,1],target) ≈ jump_error(p,[1,3,2,1],target)
+                @test sum(abs.(forward.jumps .- target)) ≈ sum(abs.(back.jumps .- target))
             end
         end
         a,z = paths
         @test statistics(b,a).jump_error < statistics(b,z).jump_error
-        @test jump_error(a,[1,2,3,1],b.target) > jump_error(z,[1,2,3,1],b.target)
-        @test_throws ArgumentError jump_error(a,[1],b.target)
+        @test readingprofile(b,a;order=[1,2,3,1]).jump_error >
+              readingprofile(b,z;order=[1,2,3,1]).jump_error
         @test occursin("門後那條鉛筆線",sprint(showdrafts))
     end
 end

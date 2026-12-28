@@ -39,12 +39,12 @@ of unresolved lines, so a command-line caller can prevent an invalid export."""
 function audit(io,lines,d::Lexicon)
     check(!isempty(lines),"empty lyric")
     count = 0
-    println(io,"line\ttext\tsyllables\t$(feature(language(d)))\trime\tunresolved")
+    println(io,"line\ttext\t$(countname(language(d)))\t$(feature(language(d)))\trime\tunresolved")
     for (i,text) in enumerate(lines)
         s=scanline(d,text)
         problems=[s.unknown;["$(s.words[k])@$k ($(s.variants[k]) readings)" for k in sort(collect(keys(s.variants)))]]
         count += !isempty(problems)
-        println(io,join((i,replace(text,'\t'=>' '),s.count,join(prosody.(s.units)),
+        println(io,join((i,replace(text,'\t'=>' '),s.count,join(readinglabel.(s.units)),
                          join(s.rime," "),join(problems,", ")),'\t'))
     end
     count

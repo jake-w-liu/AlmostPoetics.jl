@@ -32,24 +32,15 @@ function drafts()
     brief, compose(brief, pool; beam=nothing, top=2)
 end
 
-# This diagnostic does not change compose. Compare adjacent images in the
-# actual reading order, including every return. A smaller number means a
-# closer match to the chosen target, without judging literary merit.
-function jump_error(path, order, target)
-    length(order) >= 2 || throw(ArgumentError("need at least two lines"))
-    images = [path.lines[i].image for i in order]
-    sum(abs(jump(a,b)-target) for (a,b) in zip(images,Iterators.drop(images,1))) / (length(order)-1)
-end
-
 function showdrafts(io)
     brief, paths = drafts()
     order = [1,2,3,1]
     for p in paths
         println(io, join((p.lines[i].scan.text for i in order), "\n"))
         println(io, "Distinct lines   ", round(statistics(brief,p).jump_error; digits=4))
-        println(io, "With the return  ", round(jump_error(p,order,brief.target); digits=4))
+        println(io, "With the return  ", round(readingprofile(brief,p; order=order).jump_error; digits=4))
         # A-B-C-A and A-C-B-A traverse the same three pairs in reverse.
-        println(io, "Middle swapped   ", round(jump_error(p,reverse(order),brief.target); digits=4))
+        println(io, "Middle swapped   ", round(readingprofile(brief,p; order=reverse(order)).jump_error; digits=4))
         println(io)
     end
 end

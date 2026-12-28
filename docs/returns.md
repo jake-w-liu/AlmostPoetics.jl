@@ -23,7 +23,7 @@ Adding the return changes the ranking here. It is sensitive to the chosen target
 ```julia
 include("examples/mandarin.jl")
 b, paths = drafts()
-winner(order, t) = argmin([jump_error(p, order, t) for p in paths])
+winner(order, t) = argmin([sum(abs.(readingprofile(b,p; order).jumps .- t)) for p in paths])
 [t for t in 0.0:0.05:1.0 if winner(1:3,t) != winner([1,2,3,1],t)]
 ```
 

@@ -86,3 +86,32 @@ function motifmatches(notes::AbstractVector, beats::AbstractVector, span::UnitRa
     end
     [i for i in 1:(length(notes)-width) if all(k -> agrees(i, k), 0:width)]
 end
+
+"""
+    relaylinks(lines; unit=:word, minimum=1)
+
+Find the longest literal handoff from the end of each line to the start of
+the next. Use :word for token sequences or :character for sequences of letters
+and numbers, including kana. Punctuation is ignored. Positions are one-based.
+This measures exact overlap, without morphological or semantic equivalence.
+"""
+function relaylinks(lines::AbstractVector;unit=:word,minimum::Integer=1)
+    check(unit in (:word,:character),"choose :word or :character")
+    check(!(minimum isa Bool) && minimum>=1,"minimum overlap must be positive")
+    check(!isempty(lines) && all(x->x isa AbstractString,lines),"expected nonempty text lines")
+    # Compare the suffix only as far back as the next line can reach.
+    pieces = unit==:word ? tokenize.(lines) :
+             [string.([c for c in wordkey(s) if isletter(c)||isnumeric(c)]) for s in lines]
+    check(all(!isempty,pieces),"every line needs a letter or number")
+    links = NamedTuple{(:from,:to,:width,:shared),Tuple{Int,Int,Int,String}}[]
+    for i in 2:length(pieces)
+        a,b=pieces[i-1],pieces[i]
+        for n in min(length(a),length(b)):-1:minimum
+            if view(a,length(a)-n+1:length(a)) == view(b,1:n)
+                push!(links,(from=i-1,to=i,width=n,shared=join(b[1:n],unit==:word ? " " : "")))
+                break
+            end
+        end
+    end
+    links
+end

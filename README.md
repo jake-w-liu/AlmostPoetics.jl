@@ -111,3 +111,7 @@ The result labels adjacent lines as `turn`, a later line as `return`, and two so
 For strict comparisons of triplets, pass integer or rational beats such as `[0, 1//3, 4, 4+1//3]` and set `tolerance=0`. Floating-point beats use `Float64` arithmetic, so leave a small tolerance for rounding when you read decimal positions.
 
 Choose syllable attacks to compare words or every note to include written turns. The function checks one melodic line. It ignores timbre, loudness, durations and pitch bends. A high count alone tells you little about how memorable the song is.
+
+## What can change before a refrain?
+
+Run `julia --project=. examples/returns.jl`. The [return analysis](src/Returns.jl) preserves every ordered pair count, every repeated line at its written positions and any positional labels. The [guide](docs/languages.md) shows how to protect prosody and use German and Japanese readings. The [short Mandarin example](examples/mandarin.jl) also demonstrates a less restrictive comparison that preserves only symmetric distances when an entire cycle is reversed.

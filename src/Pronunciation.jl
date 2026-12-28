@@ -15,6 +15,9 @@ wordkey(text) = lowercase(replace(text,'’'=>'\'', '‘'=>'\'', 'ʼ'=>'\''))
 function readings(d::Lexicon, word::AbstractString)
     w = wordkey(word)
     haskey(d,w) || return String[]
+    if language(d)==:german
+        return [join((string(u.phones,u.stress) for u in r.units)," ") for r in d[w]]
+    end
     [join((u.phones for u in r.units), " ") for r in d[w]]
 end
 
@@ -66,7 +69,8 @@ end
 """Choose each ambiguous token by position and reading index or exact pronunciation.
 An unresolved line has no partial count, alignment or rhyme."""
 function scanline(d::Lexicon, line::AbstractString; choices=Dict{Int,Int}())
-    words = tokenize(line)
+    words = tokens(language(d),line)
+    d = withkana(d,words)
     check(!isempty(words), "line contains no words")
     indices = Dict{Int,Int}()
     for (i,k) in choices
@@ -89,7 +93,10 @@ function requirecomplete(s::Scan)
     s
 end
 
-feature(lang) = lang == :mandarin ? "tone" : "stress"
+stressbased(lang) = lang in (:english,:german)
+feature(lang) = lang==:mandarin ? "tone" : lang==:japanese ? "kana" : "stress"
+countname(lang) = lang==:japanese ? "morae" : "syllables"
+readinglabel(u) = isnothing(prosody(u)) ? u.phones : prosody(u)
 prosody(u::Unit) = isnothing(u.tone) ? u.stress : u.tone
 
 """Compare English endings or Mandarin finals without stress or tone.
@@ -98,6 +105,7 @@ function rhymekind(a::Scan, b::Scan)
     requirecomplete(a)
     requirecomplete(b)
     check(a.language==b.language, "cannot compare rhymes across languages")
+    check(a.language!=:japanese,"Japanese rhyme needs separate editorial review")
     if a.language == :mandarin
         x,y = last(a.units),last(b.units)
         x.word==y.word && x.phones==y.phones && return :repeat
@@ -105,6 +113,7 @@ function rhymekind(a::Scan, b::Scan)
     end
     last(a.words)==last(b.words) && return :repeat
     a.rime==b.rime && return :perfect
+    a.language==:german && return :none
     shared = first(a.rime)==first(b.rime) ||
              (last(a.rime) in consonants && last(a.rime)==last(b.rime))
     shared ? :slant : :none

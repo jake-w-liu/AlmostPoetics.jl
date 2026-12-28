@@ -123,18 +123,23 @@ function target(b,i)
 end
 admissible(b,c) = fits(b,c.slot,c.scan)
 function checklanguage(b,lang)
-    if lang == :mandarin
+    if !stressbased(lang)
         check(all(s->all(==('?'),s), b.stress),
-              "use ? on Mandarin attacks and - on holds, and specify tones separately")
-        check(b.rhyme != :slant, "Mandarin supports perfect finals or no rhyme")
-    else
+              "use ? on Japanese or Mandarin attacks and - on holds")
+    end
+    if lang==:japanese
+        check(b.rhyme==:none,"Japanese supports rhyme=none")
+    elseif lang!=:english
+        check(b.rhyme!=:slant,"slant rhyme is available for English only")
+    end
+    if lang!=:mandarin
         check(isnothing(b.tones), "tone templates require a Mandarin lexicon")
     end
 end
 function requirements(b,slot,lang)
     count = isnothing(b.counts) ? "$(b.lo)–$(b.hi)" : string(b.counts[slot])
     template = isnothing(b.tones) ? b.stress[slot] : b.tones[slot]
-    "$count syllables, $(feature(lang)) $(repr(template))"
+    "$count $(countname(lang)), $(feature(lang)) $(repr(template))"
 end
 function fits(b,slot,scan)
     b.lo<=scan.count<=b.hi || return false
@@ -147,10 +152,10 @@ function fits(b,slot,scan)
             isempty(t) || (length(t)==scan.count &&
                 all(k=='?' || k-'0'==u.tone for (k,u) in zip(t,scan.units))) || return false
         end
-    else
+    elseif stressbased(scan.language)
         all(k=='?' || (k=='1')==(u.stress>0) for (k,u) in zip(template,scan.units)) || return false
     end
-    line = " "*join(scan.words," ")*" "
+    line = " "*join(tokenize(scan.text)," ")*" "
     !any(w -> occursin(" "*w*" ",line),b.forbidden)
 end
 function follows(b,p,c)

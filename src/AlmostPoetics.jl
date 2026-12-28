@@ -2,18 +2,21 @@ module AlmostPoetics
 
 using TOML
 
-export lexicon, mandarin, readings, scanline, tokenize, rhymekind, jump, readbrief, readpool, readmelody, buildmelody,
+export lexicon, mandarin, japanese, german, readings, scanline, tokenize, rhymekind, jump, readbrief, readpool, readmelody, buildmelody,
        compose, statistics, prefer!, scorecard, alignnotes, readlyrics, songreport,
-       review, experiment, audit, variations, repeats, albumcheck, imagetrace, motifmatches
+       review, experiment, audit, variations, repeats, albumcheck, imagetrace, motifmatches,
+       returnplan, predecessors, returnedit, returncontrast, readingprofile, relaylinks
 
 check(ok, msg) = ok || throw(ArgumentError(msg))
 include("Pronunciation.jl")
 include("English.jl")
 include("Mandarin.jl")
+include("Readings.jl")
 include("Trace.jl")
 include("Melody.jl")
 include("Composition.jl")
 include("Sequence.jl")
+include("Returns.jl")
 include("Score.jl")
 include("Review.jl")
 include("Workshop.jl")

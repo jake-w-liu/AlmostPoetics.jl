@@ -1,7 +1,7 @@
 function requirestress(s)
     requirecomplete(s)
-    check(s.language==:english,
-          "this alignment needs English stress. For Mandarin use scorecard(io, brief, scans)")
+    check(stressbased(s.language),
+          "this alignment needs stress. For Mandarin or Japanese use scorecard(io, brief, scans)")
 end
 
 """Map all ordered notes to consecutive English syllables by dynamic programming.
@@ -101,11 +101,11 @@ end
 function songreport(io::IO,b::Brief,p::Path)
     statistics(b,p)
     marker = feature(first(p.lines).scan.language)
-    println(io,"slot\tid\ttext\tsyllables\t$marker\trime\tmotif\tmood\ttheme\tjump\treason")
+    println(io,"slot\tid\ttext\t$(countname(first(p.lines).scan.language))\t$marker\trime\tmotif\tmood\ttheme\tjump\treason")
     for (i,c) in enumerate(p.lines)
         s = c.scan
         j = i==1 ? "" : string(round(jump(p.lines[i-1].image,c.image);digits=4))
-        println(io,join((i,c.id,s.text,s.count,join(prosody.(s.units)),
+        println(io,join((i,c.id,s.text,s.count,join(readinglabel.(s.units)),
                          join(s.rime," "),c.motif,join(c.mood,","),c.theme,j,c.reason),'\t'))
     end
     nothing
@@ -149,26 +149,28 @@ function scorecard(io::IO,b::Brief,scans::AbstractVector{Scan})
     lang = first(scans).language
     check(all(s->s.language==lang,scans),"expected one language per manuscript")
     checklanguage(b,lang)
-    if isnothing(b.counts) && lang==:english
+    if isnothing(b.counts) && stressbased(lang)
         check(all(s->b.lo<=requirecomplete(s).count<=b.hi,scans),
               "manuscript syllable count outside brief range")
         return scorecard(io,scans)
     end
     lines = slotlines(b,scans)
-    fields = lang==:mandarin ? "pinyin\ttone" : "phones\tstress"
+    fields = lang==:mandarin ? "pinyin\ttone" : lang==:japanese ? "kana" : "phones\tstress"
+    unitname = lang==:japanese ? "mora" : "syllable"
+    output(u) = lang==:japanese ? (u.phones,) : (u.phones,prosody(u))
     if isnothing(b.melody)
-        println(io,"slot\tsyllable\tword\ttoken\tpart\t$fields")
+        println(io,"slot\t$unitname\tword\ttoken\tpart\t$fields")
         for (slot,s) in enumerate(lines), (i,u) in enumerate(s.units)
-            println(io,join((slot,i,u.word,u.token,u.part,u.phones,prosody(u)),'\t'))
+            println(io,join((slot,i,u.word,u.token,u.part,output(u)...),'\t'))
         end
         return
     end
-    println(io,"phrase\tslot\tbeat\tduration\tmidi\tsyllable\tattack\tword\ttoken\tpart\t$fields")
+    println(io,"phrase\tslot\tbeat\tduration\tmidi\t$unitname\tattack\tword\ttoken\tpart\t$fields")
     for note in b.melody.notes
         u = lines[note.slot].units[note.syllable]
         println(io,join((note.phrase,note.slot,note.beat,note.duration,note.midi,
                          note.syllable,Int(note.stress!='-'),u.word,u.token,u.part,
-                         u.phones,prosody(u)),'\t'))
+                         output(u)...),'\t'))
     end
     nothing
 end

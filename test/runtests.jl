@@ -4,6 +4,8 @@ using Test, AlmostPoetics
     include("melody.jl")
     include("composition.jl")
     include("mandarin.jl")
+    include("returns.jl")
+    include("readings.jl")
     @testset "Pronunciation and imagery" begin
         d = lexicon(IOBuffer("turn T ER1 N\nburn B ER1 N\nthe DH AH0"))
         @test scanline(d, "The turn.").count == 2
