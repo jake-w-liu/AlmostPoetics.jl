@@ -16,3 +16,9 @@ println("Original and linked alternative")
 for (i,j) in enumerate(linked.witness)
     println(i==j ? "  " : "* ",rpad(lines[i],26)," | ",lines[j])
 end
+
+# Keeping the first pair together leaves exactly one way to move both.
+joint = linkassignment(p,edges,[5=>8,7=>2])
+@assert joint.completions == joint.minima == 1 && joint.changed == 4
+# Retaining the second pair's first line contradicts moving its partner.
+@assert isnothing(linkassignment(p,edges,[5=>8,7=>6]))

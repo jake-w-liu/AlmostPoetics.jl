@@ -64,4 +64,8 @@ The [refrain analysis](languages.md) fixes the ordered pair counts and every rep
 
 `linkorders(plan, links; budget=250_000)` enforces the entire link graph. The result includes the number of surviving orders, minimum costs for each possible **alternative** lead-in keyed by (return, source), and one cheapest witness changing a lead-in if it exists. A missing key rules out the alternative. Use `linkorders(plan, links; target=5=>8)` to inspect the cheapest witness for that specific choice. The witness is `nothing` if no such order exists. This leaves the full count and costs unchanged. Budget exhaustion raises an error. This search has factorial worst-case cost. Use `linkretention` for expected losses without enumeration.
 
+To change several lead-ins together use `linkassignment(plan, links, [5=>8,7=>2])`. This enforces **all** requested positions and rhyme links. A feasible result has the same fields as `returnassignment`. The original is a valid choice at each return. Repeating a request is harmless. If requests conflict or separate protected partners, the result is `nothing`. Invalid positions and exhausted budgets raise errors. Without links the direct count suffices. With links the default budget permits 250,000 candidate placements.
+
+In the [English example](../examples/linked.jl), moving line 8 into position 4 requires moving its partner from position 6 to position 2. Asking at the same time for line 6 to stay where it was is impossible. Either instruction on its own is feasible.
+
 For a separate exhaustive audit on small alphabets, run `julia --project=. benchmark/relations.jl`. It tests all equality patterns through eight positions and additional constructed cases by enumerating singleton permutations.

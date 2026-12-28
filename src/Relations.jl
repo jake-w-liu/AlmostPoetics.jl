@@ -144,6 +144,39 @@ function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
         returngroup(p,first(target))
         check(1<=last(target)<=length(p.lines),"invalid source position")
     end
+    searchgraph(p,linkgraph(p,links,budget),target,budget,nothing)
+end
+
+"""
+    linkassignment(plan, links, requests; budget=250_000)
+
+Impose every requested return => source pair simultaneously while preserving
+the entire undirected graph of rhyme partners. As in `returnassignment`, the
+result gives a minimum-change index `order`, the number of positions `changed`,
+the exact number of `completions` and the number of `minima`. An impossible
+combination gives `nothing`. Duplicate requests are allowed. Invalid indices,
+malformed links and exhausted budgets raise errors. With no links the direct
+assignment calculation suffices. Otherwise the placement budget applies to
+the exact search, which can take factorial time.
+"""
+function linkassignment(p::ReturnPlan,links,requests;budget=250_000)
+    check(applicable(iterate,requests),"expected an iterable of return => source pairs")
+    # Consume generators once. Validate every request, including a trailing
+    # malformed request after an earlier conflict.
+    pairs = Pair{Int,Int}[]
+    for req in requests
+        check(req isa Pair{Int,Int},"expected a pair of Int indices")
+        push!(pairs,req)
+    end
+    unconstrained = returnassignment(p,pairs)
+    graph = linkgraph(p,links,budget)
+    isnothing(unconstrained) && return nothing
+    all(isempty,graph) && return unconstrained
+    required = Dict(i-1=>s for (i,s) in pairs)
+    searchgraph(p,graph,nothing,budget,required)
+end
+
+function linkgraph(p,links,budget)
     check(budget isa Int && budget>0,"expected a positive Int placement budget")
     # The set of validated edges includes those whose probability is one.
     graph = [Set{Int}() for _ in p.lines]
@@ -151,6 +184,10 @@ function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
         push!(graph[i],j)
         push!(graph[j],i)
     end
+    graph
+end
+
+function searchgraph(p,graph,target,budget,required)
     slots = [r for group in p.groups if length(group)>1 for r in group]
     # Put strongly constrained runs first. Unassigned destinations map to 0.
     sort!(slots;by=r->-sum(i->length(graph[i]),r))
@@ -163,6 +200,7 @@ function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
     options = Dict{Tuple{Int,Int},Int}()
     n = length(slots)
     count = big(0)
+    minima = big(0)
     best = length(order)+1
     witness = nothing
     attempts = changed = 0
@@ -172,6 +210,17 @@ function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
     while depth>0
         if depth==n+1
             count += 1
+            if !isnothing(required)
+                if changed<best
+                    witness = copy(order)
+                    best = changed
+                    minima = big(1)
+                elseif changed==best
+                    minima += 1
+                end
+                depth -= 1
+                continue
+            end
             for i in p.returns
                 j = order[i-1]
                 j==i-1 && continue
@@ -204,15 +253,27 @@ function linkorders(p::ReturnPlan,links;target=nothing,budget=250_000)
             depth -= 1
             continue
         end
-        check(attempts<budget,"linkorders exceeded $budget candidate placements")
+        if attempts>=budget
+            name = isnothing(required) ? "linkorders" : "linkassignment"
+            throw(ArgumentError("$name exceeded $budget candidate placements"))
+        end
         attempts += 1
         choices[depth] = k
         donor = runs[k]
+        # A request constrains the last position of a run. Fixed positions
+        # and runs in singleton groups were verified by returnassignment.
+        if !isnothing(required) && get(required,last(r),last(donor)) != last(donor)
+            continue
+        end
         order[r] = donor
         used[first(donor)] = true
         r!=donor && (changed+=length(r))
         all(i->length(graph[i])==length(graph[order[i]]) &&
                all(j->order[j]==0 || order[j] in graph[order[i]],graph[i]),r) && (depth+=1)
+    end
+    if !isnothing(required)
+        return isnothing(witness) ? nothing :
+               (order=witness,changed=best,completions=count,minima=minima)
     end
     (;count,options,witness,attempts)
 end

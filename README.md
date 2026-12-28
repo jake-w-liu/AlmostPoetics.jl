@@ -8,7 +8,7 @@ julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 
 ## Can a line move without losing its rhyme?
 
-Run `julia --project=. examples/linked.jl` to compare two English readings. A single exchange before a repeated line costs two changed positions. Its rhyme partner must also move, bringing the cost to four. See [joint edits](docs/returns.md#joint-edits) for exact counts, alternatives and search limits.
+Run `julia --project=. examples/linked.jl` to compare two English readings. A single exchange before a repeated line costs two changed positions. Its rhyme partner must also move, bringing the cost to four. Use `linkassignment(plan, links, requests)` to check several choices at once. See [joint edits](docs/returns.md#joint-edits) for exact counts, alternatives and search limits.
 
 ## Check a manuscript
 

@@ -60,3 +60,33 @@ end
     @test_throws ArgumentError linkorders(p,edges;target=3=>13)
     @test_throws ArgumentError linkorders(p,edges;target=(3,6))
 end
+
+@testset "Simultaneous lead-ins with protected links" begin
+    # The fixed end pins the third couplet. Either ordering of the first two
+    # and either orientation inside each gives 2 * 2 * 2 orders.
+    p=returnplan([1,2,1,3,1,4,1,5,1,6,1,7])
+    edges=[(2,4),(6,8),(10,12)]
+    @test linkassignment(p,edges,()).completions==8
+    a=linkassignment(p,edges,(r for r in [3=>4,7=>8,3=>4]))
+    @test (a.completions,a.minima,a.changed)==(1,1,4)
+    @test a.order==[1,4,3,2,5,8,7,6,9,10,11,12]
+    @test all(r->linkassignment(p,edges,[r])!==nothing,[3=>4,5=>6])
+    @test linkassignment(p,edges,[3=>4,5=>6])===nothing
+    @test linkassignment(p,edges,[3=>4,3=>2])===nothing
+    @test linkassignment(p,edges,[3=>4,7=>4])===nothing
+    @test linkassignment(p,edges,[3=>10])===nothing
+    @test linkassignment(p,edges,[3=>2]).changed==0
+    @test linkassignment(p,edges,[3=>6]).minima==2
+    @test linkassignment(p,[],[3=>4,7=>8];budget=1)==returnassignment(p,[3=>4,7=>8])
+    @test_throws ArgumentError linkassignment(p,edges,[3=>4];budget=1)
+    @test_throws ArgumentError linkassignment(p,[],[];budget=0)
+    @test_throws ArgumentError linkassignment(p,[(1,1)],[3=>4,3=>2])
+    @test_throws ArgumentError linkassignment(p,edges,[3=>4,3=>2,1=>2])
+    @test_throws ArgumentError linkassignment(p,edges,[3=>0])
+    @test_throws ArgumentError linkassignment(p,edges,[(3,4)])
+    @test_throws ArgumentError linkassignment(p,edges,nothing)
+    q=returnplan([1,1,2,3,1,4,5,1])
+    @test linkassignment(q,[(3,4),(6,7)],[2=>1,5=>7,8=>4]).changed==4
+    @test linkassignment(q,[(3,4),(6,7)],[2=>7])===nothing
+    @test linkassignment(q,[(3,4),(6,7)],[5=>6])===nothing
+end
