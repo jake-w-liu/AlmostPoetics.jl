@@ -70,7 +70,7 @@ end
 
 function returngroup(p::ReturnPlan,i::Int)
     k = searchsortedfirst(p.returns,i)
-    check(k<=length(p.returns) && p.returns[k]==i,"position $i is not a return")
+    k<=length(p.returns) && p.returns[k]==i || throw(ArgumentError("position $i is not a return"))
     p.groupat[i]
 end
 

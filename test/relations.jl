@@ -268,3 +268,31 @@ end
     @test kept.count==2 && kept.witness==collect(1:6)
     @test linkorders(p,[];target=2=>3).witness===nothing
 end
+
+@testset "Open ends, fixed donors and streaming requests" begin
+    p=returnplan([1,1,2,3,1,4,5,1,6,7,1,8,9,1])
+    # Four two-line passages on the same refrain. Two disjoint paths
+    # force all four passages to move and admit two minimum completions.
+    requests=[2=>1,5=>7,11=>13,5=>7]
+    result=returnassignment(p,(r for r in requests))
+    @test result.order==[1,2,6,7,5,3,4,8,12,13,11,9,10,14]
+    @test (result.changed,result.completions,result.minima)==(8,2,2)
+    @test returnassignment(p,reverse(requests))==result
+    # The cycle closes one terminal before its start in the source.
+    reversepath=returnassignment(p,[11=>7,8=>4])
+    @test reversepath.order==[1,2,9,10,5,3,4,8,6,7,11,12,13,14]
+    @test (reversepath.changed,reversepath.completions,reversepath.minima)==(6,2,1)
+    @test isnothing(returnassignment(p,[5=>4,8=>4]))
+    @test isnothing(returnassignment(p,[8=>4,5=>4]))
+    @test isnothing(returnassignment(p,[2=>7,8=>4]))
+    @test_throws ArgumentError returnassignment(p,(r for r in [5=>4,8=>4,11=>15]))
+    @test_throws ArgumentError returnassignment(p,Any[2=>7,5=>4,(8,4)])
+    f=returnplan([1,2,1,1])
+    @test returnassignment(f,[3=>2,4=>3])==returnassignment(f,Pair[])
+    @test isnothing(returnassignment(f,[3=>3]))
+    # Paths in two distinct groups must close within their own groups.
+    s=returnplan([1,2,1,3,1,4,1,5,1,6,1,7,1,8,1,9,1];labels=collect(1:17) .> 9)
+    t=returnassignment(s,[3=>4,7=>8,11=>12,15=>16])
+    @test (t.changed,t.completions,t.minima)==(8,4,4)
+    @test t.order[2:2:end]==[4,2,8,6,12,10,16,14]
+end

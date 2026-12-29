@@ -10,66 +10,90 @@ would. The empty assignment admits every legal order.
 """
 function returnassignment(p::ReturnPlan, requests)
     check(applicable(iterate,requests),"expected an iterable of return => source pairs")
-    # Vertices are original run ends. Each arc points to the requested donor.
-    dest = Dict{Int,Int}()
-    used = Dict{Int,Int}()
-    assigned = zeros(Int,length(p.groups))
-    completions = p.count
+    n = length(p.lines)
+    # A requested arc points from a gap's last position to its donor's.
+    # Keep requested gaps separate from donors, including requests for a
+    # gap to retain its current passage. Store the arcs in the output vector.
+    order = taken = requested = assigned = nothing
     feasible = true
+    count = 0
     for request in requests
         check(request isa Pair{Int,Int},"expected a pair of Int indices")
         i,s = request
         g = returngroup(p,i)
-        check(1<=s<=length(p.lines),"invalid source position $s")
-        if g==0
-            feasible &= s==i-1
-        elseif s==length(p.lines) || p.groupat[s+1]!=g
+        1<=s<=n || throw(ArgumentError("invalid source position $s"))
+        # Validate every request, even after the first conflict. Fully fixed
+        # positions and groups of size one impose no new constraint.
+        feasible || continue
+        if g==0 || length(p.groups[g])==1
+            feasible = s==i-1
+            continue
+        elseif s==n || p.groupat[s+1]!=g
             feasible = false
-        elseif haskey(dest,i-1) || haskey(used,s)
-            feasible &= get(dest,i-1,0)==s
+            continue
+        end
+        if isnothing(order)
+            order = collect(1:n)
+            taken = falses(n)
+            requested = falses(n)
+            assigned = zeros(Int,length(p.groups))
+        end
+        if requested[i-1] || taken[s]
+            feasible = requested[i-1] && order[i-1]==s
         else
-            dest[i-1] = s
-            used[s] = i-1
+            order[i-1] = s
+            taken[s] = true
+            requested[i-1] = true
             assigned[g] += 1
+            count += 1
         end
     end
     feasible || return nothing
-    # Repeated division of a large factorial dominates dense assignments.
-    # Keep the sparse case proportional to the number of requested donors.
-    if length(used)<=16
-        for (g,n) in enumerate(assigned), j in 0:n-1
+    if isnothing(order)
+        return (;order=collect(1:n),changed=0,completions=p.count,minima=big(1))
+    end
+    completions = p.count
+    if count<=16
+        for (g,k) in enumerate(assigned), j in 0:k-1
             completions = div(completions,length(p.groups[g])-j)
         end
     else
         completions = big(1)
-        for (g,n) in enumerate(assigned)
-            free = length(p.groups[g])-n
+        for (g,k) in enumerate(assigned)
+            free = length(p.groups[g])-k
             free>1 && (completions *= factorial(big(free)))
         end
     end
-    # Each open path has a free terminal and one unused starting block.
-    # Close it on itself. All bijections of terminals to starts are minimal.
-    paths = zeros(Int,length(p.groups))
-    for start in keys(dest)
-        haskey(used,start) && continue
-        stop = start
-        while haskey(dest,stop)
-            stop = dest[stop]
+    # Close each open path on itself. The free ends of all paths within
+    # a group can also be paired by any bijection at the same minimum cost.
+    paths = fill!(assigned,0)
+    i = findfirst(requested)
+    while !isnothing(i)
+        if !taken[i]
+            stop = i
+            while requested[stop]
+                stop = order[stop]
+            end
+            paths[p.groupat[i+1]] += 1
+            order[stop] = i
+            requested[stop] = true
         end
-        paths[p.groupat[start+1]] += 1
-        used[start] = stop
+        i = findnext(requested,i+1)
     end
-    order = collect(eachindex(p.lines))
     changed = 0
-    for (source,target) in used
-        target==source && continue
-        run = p.runat[target+1]
-        order[run] = p.runat[source+1]
-        changed += length(run)
+    i = findfirst(requested)
+    while !isnothing(i)
+        source = order[i]
+        if source!=i
+            run = p.runat[i+1]
+            order[run] = p.runat[source+1]
+            changed += length(run)
+        end
+        i = findnext(requested,i+1)
     end
     minima = big(1)
-    for n in paths
-        n>1 && (minima *= factorial(big(n)))
+    for k in paths
+        k>1 && (minima *= factorial(big(k)))
     end
     (;order,changed,completions,minima)
 end
