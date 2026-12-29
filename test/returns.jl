@@ -436,3 +436,241 @@ end
     end
     @test cases>500
 end
+
+@testset "Copies and depths of the lines of any reordered text" begin
+    # How many places before i in the new text agree with the places before j in the source,
+    # counted directly. `nothing` if both walks reach the beginning together.
+    function agreement(new,lines,between,i,j)
+        n=length(lines)
+        follows(k)=isnothing(between) || k==n ? nothing : between[k]
+        d=0
+        while i-d>1 && j-d>1 && new[i-d-1]==lines[j-d-1] && follows(i-d-1)==follows(j-d-1)
+            d+=1
+        end
+        i-d==1 && j-d==1 ? nothing : d
+    end
+    # The rule of linedepths, followed to the letter: every pair of a line of the new text and an equal
+    # line of the source, the longest agreement first, then the same position, then the earliest copy.
+    function literal(lines,order,between)
+        n=length(lines)
+        new,src=vcat(lines[order],0),vcat(lines,0)
+        found=NTuple{4,Int}[]
+        for i in 1:n+1, j in 1:n+1
+            new[i]==src[j] || continue
+            d=agreement(new,lines,between,i,j)
+            push!(found,(isnothing(d) ? -n-1 : -d,i==j ? 0 : 1,j,i))
+        end
+        copy=zeros(Int,n+1)
+        depth=Vector{Union{Nothing,Int}}(nothing,n+1)
+        used=falses(n+1)
+        for (d,_,j,i) in sort!(found)
+            (copy[i]==0 && !used[j]) || continue
+            copy[i],used[j]=j,true
+            d==-n-1 || (depth[i]=-d)
+        end
+        (;copy,depth)
+    end
+    # How many lines have a depth of k or more, for k from 0 to the number of lines.
+    profile(depth,n)=[count(d->isnothing(d) || d>=k,depth) for k in 0:n]
+    # The largest of these numbers that any one-to-one choice of copies reaches, each k by itself.
+    function reachable(lines,order,between)
+        n=length(lines)
+        new,src=vcat(lines[order],0),vcat(lines,0)
+        best=zeros(Int,n+1)
+        depth=Vector{Union{Nothing,Int}}(nothing,n+1)
+        used=falses(n+1)
+        function choose(i)
+            i>n+1 && (best.=max.(best,profile(depth,n)); return)
+            for j in 1:n+1
+                (used[j] || src[j]!=new[i]) && continue
+                used[j]=true
+                depth[i]=agreement(new,lines,between,i,j)
+                choose(i+1)
+                used[j]=false
+            end
+        end
+        choose(1)
+        best
+    end
+    # Everything that the description promises for one order.
+    function holds(plan,lines,order,between)
+        n=length(lines)
+        got=linedepths(plan,order;between)
+        got==literal(lines,order,between) || return false
+        new,src=vcat(lines[order],0),vcat(lines,0)
+        sort(got.copy)==collect(1:n+1) && got.copy[end]==n+1 || return false
+        all(i->new[i]==src[got.copy[i]],1:n+1) || return false
+        all(i->got.depth[i]==agreement(new,lines,between,i,got.copy[i]),1:n+1) || return false
+        start=something(findfirst(i->new[i]!=src[i],1:n),n+2)
+        all(i->isnothing(got.depth[i])==(i<start),1:n+1) || return false
+        changed=count(==(0),got.depth[2:n])
+        isnothing(between) ? changed==pairchanges(plan,order) : changed>=pairchanges(plan,order)
+    end
+    function orders(visit,n)
+        order=collect(1:n)
+        function place(i)
+            i>n && return visit(order)
+            for k in i:n
+                order[i],order[k]=order[k],order[i]
+                place(i+1)
+                order[i],order[k]=order[k],order[i]
+            end
+        end
+        place(1)
+    end
+    function patterns(visit,n)
+        t=ones(Int,n)
+        function fill(i,most)
+            i>n && return visit(t)
+            for v in 1:most+1
+                t[i]=v
+                fill(i+1,max(most,v))
+            end
+        end
+        fill(2,1)
+    end
+    # 9 p1 p2 9 q1 q2 9 with the first lines exchanged: 9 q1 p2 9 p1 q2 9. The lines behind the two new
+    # pairs have depth 0, and each is its own copy.
+    z=[9,1,2,9,3,4,9]
+    p=returnplan(z)
+    head=exchange(p,2,5;offsets=[1])
+    @test linedepths(p,head)==(;copy=[1,5,3,4,2,6,7,8],depth=[nothing,1,0,1,1,0,1,2])
+    # With the second lines exchanged, 9 p1 q2 9 q1 p2 9, the lines that moved have depth 0. The line behind
+    # each of them is compared with the line behind the other, which followed the same line in the source.
+    tail=exchange(p,2,5;offsets=[2])
+    @test linedepths(p,tail)==(;copy=[1,2,6,7,5,3,4,8],depth=[nothing,nothing,0,1,1,0,1,1])
+    @test pairchanges(p,head)==pairchanges(p,tail)==2
+    @test all(m->holds(p,z,head,m) && holds(p,z,tail,m),(nothing,[0,0,1,0,0,0],[0,1,0,0,1,0]))
+    # Breaks at the same place inside both runs change nothing.
+    @test linedepths(p,head;between=[0,1,0,0,1,0]).depth==[nothing,1,0,1,1,0,1,2]
+    # A break before only one of the runs: neither of the lines that moved follows what it followed in the source.
+    @test linedepths(p,head;between=[1,0,0,0,0,0]).depth==[nothing,0,0,1,0,0,1,2]
+    # A whole exchange gives what the method for two positions gives.
+    y=[1,2,1,3,1,4,5,1]
+    q=returnplan(y)
+    @test linedepths(q,exchange(q,2,4))==linedepths(q,2,4)
+    @test linedepths(p,exchange(p,2,5);between=[0,0,1,0,0,0])==linedepths(p,2,5;between=[0,0,1,0,0,0])
+    # A text that did not change, also when equal lines trade places.
+    same=(;copy=collect(1:9),depth=Vector{Union{Nothing,Int}}(nothing,9))
+    @test linedepths(q,collect(1:8))==same
+    @test linedepths(q,[3,2,8,4,5,6,7,1])==same
+    # P X P Y Q X becomes P X P X Q Y. Both X follow P now, and only one X of the source does.
+    # The X that has the whole text before it in common takes this copy, and the other has depth 0.
+    w=[1,2,1,3,4,2]
+    @test linedepths(returnplan(w),[1,2,3,6,5,4])==(;copy=[1,2,3,6,5,4,7],depth=[nothing,nothing,nothing,0,0,0,0])
+    @test holds(returnplan(w),w,[1,2,3,6,5,4],nothing)
+    # Equal lines after a change are their own copies, each one line deeper than the one before.
+    r=vcat([2,3],ones(Int,3000))
+    long=linedepths(returnplan(r),vcat([2,1],3:3002))
+    @test long.copy==vcat([2,1],3:3003) && long.depth==vcat([0,0],0:3000)
+    @test_throws ArgumentError linedepths(p,[1,2,3])
+    @test_throws ArgumentError linedepths(p,[1,1,3,4,5,6,7])
+    @test_throws ArgumentError linedepths(p,[0,2,3,4,5,6,7])
+    @test_throws ArgumentError linedepths(p,[1.0,2.0,3.0,4.0,5.0,6.0,7.0])
+    @test_throws ArgumentError linedepths(p,(1,2,3,4,5,6,7))
+    @test_throws ArgumentError linedepths(p,head;between=[0,0,0])
+    @test_throws ArgumentError linedepths(p,head;between=[0,0,0,missing,0,0])
+    @test_throws ArgumentError linedepths(p,head;between=0)
+    # Every order of every pattern of equal lines through six positions, through five positions also with
+    # every choice of breaks. Orders with the same text must give the same result, and no choice of
+    # copies may give more lines a depth of k or more.
+    texts=0
+    for n in 1:6
+        patterns(n) do t
+            plan=returnplan(t)
+            seen=Dict{Vector{Int},Any}()
+            fine=true
+            orders(n) do order
+                got=linedepths(plan,order)
+                first=get!(seen,t[order]) do
+                    fine&=holds(plan,t,order,nothing) && profile(got.depth,n)==reachable(t,order,nothing)
+                    got
+                end
+                fine&=got==first
+            end
+            texts+=length(seen)
+            @test fine
+            n<=5 || return
+            for mask in 0:2^(n-1)-1
+                marks=[(mask>>k)&1 for k in 0:n-2]
+                fine=true
+                done=Set{Vector{Int}}()
+                orders(n) do order
+                    t[order] in done && return
+                    push!(done,t[order])
+                    fine&=holds(plan,t,order,marks) && profile(linedepths(plan,order;between=marks).depth,n)==reachable(t,order,marks)
+                end
+                @test fine
+            end
+        end
+    end
+    # 1, 2, 5, 15, 52 and 203 patterns, each with as many texts as its lines have different orders. For six
+    # positions: 720 of the pattern without equal lines, 15 times 360 with one pair of equal lines, and so on.
+    @test texts==1+3+16+131+1496+22482
+    # Whole and partial exchanges of every pattern through nine positions: all lines of the two runs, or
+    # any part of them. A whole exchange must agree with the method for two positions.
+    pairs=partial=0
+    for n in 3:9
+        patterns(n) do t
+            plan=returnplan(t)
+            plan.count==1 && return
+            for g in plan.groups, i in eachindex(g), j in i+1:length(g)
+                a,b=first(g[i]),first(g[j])
+                @test linedepths(plan,exchange(plan,a,b))==linedepths(plan,a,b)
+                pairs+=1
+                fine=true
+                for mask in 1:2^length(g[i])-1
+                    order=exchange(plan,a,b;offsets=[k for k in eachindex(g[i]) if (mask>>(k-1))&1==1])
+                    fine&=holds(plan,t,order,nothing)
+                    partial+=1
+                end
+                @test fine
+                n<=7 || continue
+                fine=true
+                for mask in 0:2^(n-1)-1
+                    marks=[(mask>>k)&1 for k in 0:n-2]
+                    fine&=linedepths(plan,exchange(plan,a,b);between=marks)==linedepths(plan,a,b;between=marks)
+                    fine&=holds(plan,t,exchange(plan,a,b;offsets=[1]),marks)
+                end
+                @test fine
+            end
+        end
+    end
+    @test pairs==1005 && partial>pairs
+    # Longer texts over few lines, so that long stretches repeat, in any order and with partial exchanges.
+    state=UInt64(184)
+    function pick(k)
+        state=state*0x5851f42d4c957f2d+0x14057b7ef767814f
+        1+Int((state>>33)%UInt64(k))
+    end
+    cases=0
+    for trial in 1:3000
+        period=pick(4)+1
+        n=5+pick(20)
+        t=[1+(i-1)%period for i in 1:n]
+        pick(3)==1 && (t[pick(n)]=pick(period))
+        fresh=100
+        for _ in 1:1+pick(4)
+            i=1+pick(n-2)
+            for k in i:min(n-1,i+pick(3)-1)
+                t[k]=(fresh+=1)
+            end
+        end
+        marks=pick(2)==1 ? nothing : [pick(4)==1 ? 1 : 0 for _ in 1:n-1]
+        plan=returnplan(t)
+        order=collect(1:n)
+        for _ in 1:pick(4)                                  # a few lines trade places, wherever they stand
+            i,j=pick(n),pick(n)
+            order[i],order[j]=order[j],order[i]
+        end
+        fine=holds(plan,t,order,marks)
+        for g in plan.groups, i in eachindex(g), j in i+1:length(g)
+            a,b=last(g[i]),first(g[j])
+            fine&=linedepths(plan,exchange(plan,a,b);between=marks)==linedepths(plan,a,b;between=marks)
+            fine&=holds(plan,t,exchange(plan,a,b;offsets=[pick(length(g[i]))]),marks)
+            cases+=1
+        end
+        @test fine
+    end
+    @test cases>500
+end

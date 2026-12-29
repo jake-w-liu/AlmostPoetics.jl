@@ -223,6 +223,7 @@ preceding text is the same, as it is before the first run. A score that adds
 one term per line and reads `k` lines back gives a line of depth `k` or more
 the term of its copy, so only lines of smaller depth can change its value.
 The smallest depth is `keptwindow(plan, a, b; between) - 1`.
+`linedepths(plan, order; between)` does the same for any reordered text.
 
 `between[i]` may name what stands between positions `i` and `i+1`, such as a
 stanza break. It keeps its place when lines move, and the lines on its two
@@ -263,6 +264,144 @@ function linedepths(p::ReturnPlan,a::Int,b::Int;between=nothing)
         depth[i] = (i-d==1 && j-d==1) ? nothing : d
     end
     (;copy=from,depth)
+end
+
+"""
+    linedepths(plan, order; between=nothing)
+
+Compare each line of the text `plan.lines[order]` with a copy of the same line
+in the source, for any permutation `order` of the positions. The text may break
+pairs of neighboring lines, as a partial exchange does.
+
+The lines before the first change are their own copies. Among the other lines,
+those that agree furthest back are paired first: of all pairs of a line of the
+new text and an equal line of the source that are both still free, the pair with
+the most agreeing lines directly before it is taken, until every line has a
+copy. Of several pairs that agree equally far, a line and the equal line at the
+same position come first, then the pair with the earliest position in the source
+and, for this position, the earliest in the new text. Each position of the
+source is the copy of exactly one position of the new text.
+
+No other one-to-one choice of copies gives more lines a depth of `k` or more,
+for any `k`. Without `between`, as many lines after the first have depth 0 as
+`pairchanges(plan, order)` counts. Two orders that give the same text have the
+same result. For a whole exchange it is that of `linedepths(plan, a, b; between)`.
+
+Returns `(;copy, depth)` as described there, with a last entry for the end of
+the text. `depth[i]` is `nothing` where the whole preceding text is the same.
+Entries of `between` are compared with `==`. The work can grow with the square
+of the number of lines.
+"""
+function linedepths(p::ReturnPlan,order;between=nothing)
+    n = length(p.lines)
+    check(order isa AbstractVector{Int} && length(order)==n,"expected a permutation of the positions")
+    Base.require_one_based_indexing(order)
+    check(isperm(order),"expected a permutation of the positions")
+    if !isnothing(between)
+        check(between isa AbstractVector && length(between)==n-1 && !any(ismissing,between),
+              "provide one nonmissing entry between each two neighboring lines")
+        Base.require_one_based_indexing(between)
+    end
+    x = p.lines
+    new = x[order]
+    # What follows position i of the new text and position j of the source, as in the method above.
+    same(i,j) = isnothing(between) || (i==n)==(j==n) && (i==n || between[i]==between[j])
+    from = collect(1:n+1)
+    depth = Vector{Union{Nothing,Int}}(nothing,n+1)
+    start = something(findfirst(i->new[i]!=x[i],1:n),n+1)     # the first position with another line
+    start>n && return (;copy=from,depth)
+    # Before `start` every line is its own copy. The other positions are paired line by line.
+    ours,theirs = Dict{Int,Vector{Int}}(),Dict{Int,Vector{Int}}()
+    for i in start:n
+        push!(get!(ours,new[i],Int[]),i)
+        push!(get!(theirs,x[i],Int[]),i)
+    end
+    for (line,N) in ours
+        left,right = pairlines!(from,depth,new,x,same,N,theirs[line],0)
+        @assert isempty(left) && isempty(right)
+    end
+    left,right = pairlines!(from,depth,new,x,same,[n+1],[n+1],0)      # the end of the text
+    @assert isempty(left) && isempty(right)
+    (;copy=from,depth)
+end
+
+# Pair the positions `N` of the new text with the positions `S` of the source. All of them hold the same
+# line and agree in the `k` places before it, and no two of them have the whole preceding text in common.
+# Positions that also agree in the place before these are paired among themselves first. Those that stay
+# over agree in exactly `k` places with every position of the other side and are paired at this level.
+# Returns the positions without a partner, which all belong to one side.
+function pairlines!(from,depth,new,x,same,N::Vector{Int},S::Vector{Int},k::Int)
+    waiting = Tuple{Int,Vector{Int},Vector{Int}}[]      # levels whose positions wait for those left over further back
+    while !isempty(N) && !isempty(S)
+        if length(N)==1 && length(S)==1
+            i,j,d = N[1],S[1],k
+            while i-d>1 && j-d>1 && new[i-d-1]==x[j-d-1] && same(i-d-1,j-d-1)
+                d += 1
+            end
+            @assert !(i-d==1 && j-d==1)
+            from[i],depth[i] = j,d
+            N,S = Int[],Int[]
+            break
+        end
+        # Divide the positions by the line `k+1` places before them and by what follows that line. A part
+        # holds the place of this neighbor for its first member, and its members of N and of S.
+        parts = Tuple{Int,Vector{Int},Vector{Int}}[]
+        index = Dict{Int,Vector{Int}}()
+        restN,restS = Int[],Int[]
+        for (side,group) in ((true,N),(false,S)), i in group
+            q = i-k-1                                   # the neighbor, in the new text for N and in the source for S
+            q<1 && (push!(side ? restN : restS,i); continue)
+            line = side ? new[q] : x[q]
+            found = 0
+            for t in get!(index,line,Int[])
+                same(q,parts[t][1]) && (found = t; break)       # entries of `between` stay in place
+            end
+            if found==0
+                push!(parts,(q,Int[],Int[]))
+                found = length(parts)
+                push!(index[line],found)
+            end
+            push!(side ? parts[found][2] : parts[found][3],i)
+        end
+        # The largest part is continued in this loop and the others by calls, so that calls nest only as deep
+        # as the logarithm of the number of positions.
+        most,widest = 0,0
+        for (t,(_,A,B)) in enumerate(parts)
+            size = min(length(A),length(B))
+            size>most && ((most,widest) = (size,t))
+        end
+        for (t,(_,A,B)) in enumerate(parts)
+            t==widest && continue
+            left,right = pairlines!(from,depth,new,x,same,A,B,k+1)
+            append!(restN,left)
+            append!(restS,right)
+        end
+        (isempty(restN) && isempty(restS)) || push!(waiting,(k,restN,restS))
+        if widest==0
+            N,S = Int[],Int[]
+            break
+        end
+        N,S,k = parts[widest][2],parts[widest][3],k+1
+    end
+    # Back through the levels. The positions left over at a level agree in exactly that many places.
+    for (level,restN,restS) in Iterators.reverse(waiting)
+        append!(restN,N)
+        append!(restS,S)
+        sort!(restN)
+        sort!(restS)
+        here = intersect(restN,restS)                   # a line and the equal line at the same position
+        for i in here
+            from[i],depth[i] = i,level
+        end
+        setdiff!(restN,here)
+        setdiff!(restS,here)
+        m = min(length(restN),length(restS))
+        for t in 1:m
+            from[restN[t]],depth[restN[t]] = restS[t],level
+        end
+        N,S = restN[m+1:end],restS[m+1:end]
+    end
+    N,S
 end
 
 """
