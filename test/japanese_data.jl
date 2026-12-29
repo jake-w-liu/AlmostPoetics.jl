@@ -74,3 +74,20 @@ if get(ENV,"ALMOSTPOETICS_TEST_JAPANESE","")=="1"
         end
     end
 end
+
+@testset "A failed local reader reports its diagnostic" begin
+    if Sys.isunix()
+        mktempdir() do dir
+            python=joinpath(dir,"reader")
+            write(python,"#!/bin/sh\necho missing-dictionary >&2\nexit 9\n")
+            chmod(python,0o700)
+            result=try
+                japaneselexicon("今日";python)
+            catch err
+                err
+            end
+            @test result isa ArgumentError
+            @test occursin("missing-dictionary",sprint(showerror,result))
+        end
+    end
+end

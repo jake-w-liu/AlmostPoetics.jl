@@ -257,11 +257,18 @@ function linedepths(p::ReturnPlan,a::Int,b::Int;between=nothing)
     push!(from,n+1)
     depth = Vector{Union{Nothing,Int}}(nothing,n+1)
     for i in first(r):n+1
-        j,d = from[i],0
-        while i-d>1 && j-d>1 && p.lines[order[i-d-1]]==p.lines[j-d-1] && same(i-d-1,j-d-1)
-            d += 1
+        j = from[i]
+        # On a stretch with consecutive copies, the previous depth already
+        # counts the whole matching suffix. Only rescan at a change of offset.
+        if i>first(r) && from[i-1]==j-1
+            depth[i] = same(i-1,j-1) ? 1 + (depth[i-1]::Int) : 0
+        else
+            d = 0
+            while i-d>1 && j-d>1 && p.lines[order[i-d-1]]==p.lines[j-d-1] && same(i-d-1,j-d-1)
+                d += 1
+            end
+            depth[i] = d
         end
-        depth[i] = (i-d==1 && j-d==1) ? nothing : d
     end
     (;copy=from,depth)
 end
@@ -310,18 +317,54 @@ function linedepths(p::ReturnPlan,order;between=nothing)
     depth = Vector{Union{Nothing,Int}}(nothing,n+1)
     start = something(findfirst(i->new[i]!=x[i],1:n),n+1)     # the first position with another line
     start>n && return (;copy=from,depth)
-    # Before `start` every line is its own copy. The other positions are paired line by line.
-    ours,theirs = Dict{Int,Vector{Int}}(),Dict{Int,Vector{Int}}()
-    for i in start:n
-        push!(get!(ours,new[i],Int[]),i)
-        push!(get!(theirs,x[i],Int[]),i)
+    # On texts with many repeated lines, precompute ranks of the preceding
+    # text. For arbitrary labels use == directly, including when it differs
+    # from dictionary equality. For a sparse set of repetitions most lines
+    # have only one available copy, so there is no need to sort contexts.
+    if n-start>=256 && length(p.returns)>=div(n,4) &&
+            (isnothing(between) || eltype(between)<:Integer)
+        rankedcopies!(from,depth,new,x,between,start)
+    else
+        # A positive entry gives the sole position in the remaining source.
+        # A negative entry indexes a group needing a choice among copies.
+        position = zeros(Int,n)
+        groups = Tuple{Vector{Int},Vector{Int}}[]
+        for i in start:n
+            j = position[x[i]]
+            if j==0
+                position[x[i]] = i
+            elseif j>0
+                push!(groups,(Int[],[j,i]))
+                position[x[i]] = -length(groups)
+            else
+                push!(groups[-j][2],i)
+            end
+        end
+        for i in start:n
+            j = position[new[i]]
+            if j<0
+                push!(groups[-j][1],i)
+            elseif i>start && position[new[i-1]]==j-1
+                from[i] = j
+                depth[i] = same(i-1,j-1) ? 1 + (depth[i-1]::Int) : 0
+            else
+                d = 0
+                while i-d>1 && j-d>1 && new[i-d-1]==x[j-d-1] && same(i-d-1,j-d-1)
+                    d += 1
+                end
+                from[i],depth[i] = j,d
+            end
+        end
+        for (N,S) in groups
+            left,right = pairlines!(from,depth,new,x,same,N,S,0)
+            @assert isempty(left) && isempty(right)
+        end
     end
-    for (line,N) in ours
-        left,right = pairlines!(from,depth,new,x,same,N,theirs[line],0)
-        @assert isempty(left) && isempty(right)
+    d = 0
+    while new[n-d]==x[n-d] && same(n-d,n-d)
+        d += 1
     end
-    left,right = pairlines!(from,depth,new,x,same,[n+1],[n+1],0)      # the end of the text
-    @assert isempty(left) && isempty(right)
+    depth[n+1] = d
     (;copy=from,depth)
 end
 
@@ -353,7 +396,7 @@ function pairlines!(from,depth,new,x,same,N::Vector{Int},S::Vector{Int},k::Int)
             q<1 && (push!(side ? restN : restS,i); continue)
             line = side ? new[q] : x[q]
             found = 0
-            for t in get!(index,line,Int[])
+            for t in get!(Vector{Int},index,line)
                 same(q,parts[t][1]) && (found = t; break)       # entries of `between` stay in place
             end
             if found==0
@@ -387,21 +430,126 @@ function pairlines!(from,depth,new,x,same,N::Vector{Int},S::Vector{Int},k::Int)
     for (level,restN,restS) in Iterators.reverse(waiting)
         append!(restN,N)
         append!(restS,S)
-        sort!(restN)
-        sort!(restS)
-        here = intersect(restN,restS)                   # a line and the equal line at the same position
-        for i in here
-            from[i],depth[i] = i,level
-        end
-        setdiff!(restN,here)
-        setdiff!(restS,here)
-        m = min(length(restN),length(restS))
-        for t in 1:m
-            from[restN[t]],depth[restN[t]] = restS[t],level
-        end
-        N,S = restN[m+1:end],restS[m+1:end]
+        N,S = pairties!(from,depth,restN,restS,level)
     end
     N,S
+end
+
+# Rank the contexts ending at each position, with the nearest line first.
+# Positions 1:n are in the source, n+1:2n in the new text. At each doubling
+# the two halves give the rank of the longer context. Rank 0 marks the head
+# of either text, so no comparison crosses from one text into the other.
+function historyranks(x,new,between)
+    n = length(x)
+    lines = vcat(x,new)
+    rank = if isnothing(between)
+        lines
+    else
+        tags = Dict{eltype(between),Int}()
+        marks = [get!(tags,m,length(tags)+1) for m in between]
+        push!(marks,0)
+        classes = Dict{Tuple{Int,Int},Int}()
+        [get!(classes,(lines[i],marks[mod1(i,n)]),length(classes)+1) for i in eachindex(lines)]
+    end
+    ranks = [rank]
+    width = 1
+    keys = Vector{Tuple{Int,Int}}(undef,2n)
+    while width<n
+        for i in eachindex(rank)
+            keys[i] = (rank[i],mod1(i,n)>width ? rank[i-width] : 0)
+        end
+        indices = sortperm(keys)
+        next = similar(rank)
+        classes = 0
+        for (j,i) in enumerate(indices)
+            (j==1 || keys[i]!=keys[indices[j-1]]) && (classes+=1)
+            next[i] = classes
+        end
+        rank = next
+        push!(ranks,rank)
+        classes==2n && break
+        width *= 2
+    end
+    lines,ranks
+end
+
+function agreement(ranks,n,i,j)
+    d = 0
+    room = min(mod1(i,n),mod1(j,n))-1
+    for t in reverse(eachindex(ranks))
+        width = 1 << (t-1)
+        if d+width<=room && ranks[t][i-1-d]==ranks[t][j-1-d]
+            d += width
+        end
+    end
+    d
+end
+
+# With the contexts in rank order, all positions with k matching predecessors
+# form an interval. Its depth is the least agreement between neighbours.
+# Finish each deeper interval before joining it to a shallower one. At a tie
+# collect the entire interval before assigning copies, including tied positions.
+function rankedcopies!(from,depth,new,x,between,start)
+    n = length(x)
+    lines,ranks = historyranks(x,new,between)
+    history = last(ranks)
+    leaves = vcat(start:n,n+start:2n)
+    sort!(leaves,by=i->(lines[i],mod1(i,n)==1 ? 0 : history[i-1]))
+    stack = Tuple{Int,Vector{Int},Vector{Int}}[]
+    a,b = Int[],Int[]
+    for t in eachindex(leaves)
+        i = leaves[t]
+        push!(i>n ? a : b,mod1(i,n))
+        d = t==length(leaves) || lines[i]!=lines[leaves[t+1]] ? -1 : agreement(ranks,n,i,leaves[t+1])
+        while !isempty(stack) && last(stack)[1]>=d
+            level,left,right = pop!(stack)
+            length(left)>length(a) && ((a,left) = (left,a))
+            length(right)>length(b) && ((b,right) = (right,b))
+            append!(a,left)
+            append!(b,right)
+            if level>d && !isempty(a) && !isempty(b)
+                a,b = pairties!(from,depth,a,b,level)
+            end
+        end
+        if d>=0
+            push!(stack,(d,a,b))
+            a,b = Int[],Int[]
+        else
+            @assert isempty(a) && isempty(b)
+        end
+    end
+end
+
+# Prefer identical positions, then pair the remaining positions in order.
+# Compact both sorted lists in place, keeping only unpaired positions.
+function pairties!(from,depth,a,b,level)
+    sort!(a)
+    sort!(b)
+    i,j,na,nb = 1,1,0,0
+    while i<=length(a) || j<=length(b)
+        if j>length(b) || (i<=length(a) && a[i]<b[j])
+            na += 1
+            a[na] = a[i]
+            i += 1
+        elseif i>length(a) || b[j]<a[i]
+            nb += 1
+            b[nb] = b[j]
+            j += 1
+        else
+            from[a[i]],depth[a[i]] = a[i],level
+            i += 1
+            j += 1
+        end
+    end
+    m = min(na,nb)
+    for t in 1:m
+        from[a[t]],depth[a[t]] = b[t],level
+    end
+    resize!(a,na)
+    resize!(b,nb)
+    deleteat!(a,1:m)
+    deleteat!(b,1:m)
+    a,b
 end
 
 """
@@ -427,58 +575,71 @@ function pairorders(lines::AbstractVector)
     p = returnplan(lines)
     x,n = p.lines,length(p.lines)
     n==1 && return big(1)
-    repeated = falses(n)
-    repeated[p.returns] .= true
+    isempty(p.returns) && return big(1)
+    # The plan uses consecutive line IDs. Mark one ID per repeated line
+    # and number the distinct anchors in order of first occurrence.
+    vertex = zeros(Int,n)
     for i in p.returns
-        repeated[findfirst(==(x[i]),x)] = true
+        vertex[x[i]] = -1
     end
-    anchors = [i for i in 1:n if i==1 || i==n || repeated[i]]
-    vertex = Dict{Int,Int}()
-    for i in anchors
-        get!(vertex,x[i],length(vertex)+1)
-    end
-    v = length(vertex)
-    arcs = zeros(Int,v,v)
-    direct = Dict{Tuple{Int,Int},Int}()
-    for (a,b) in zip(anchors,Iterators.drop(anchors,1))
-        s,t = vertex[x[a]],vertex[x[b]]
-        arcs[s,t] += 1
-        b==a+1 && (direct[(s,t)] = get(direct,(s,t),0)+1)
-    end
-    # Close the trail with one more arc from the last line to the first.
-    arcs[vertex[x[n]],vertex[x[1]]] += 1
-    total = big(1)
-    for s in 1:v
-        total *= factorial(big(sum(arcs[s,:])-1))
-    end
-    # Spanning trees toward the first vertex. A vertex whose arcs all lead to one
-    # other vertex takes one of them in every tree, so it is merged into that
-    # vertex first. A passage that a text repeats line by line then costs nothing.
-    for s in 1:v
-        arcs[s,s] = 0
-    end
-    alive = trues(v)
-    queue = collect(2:v)
-    while !isempty(queue)
-        s = pop!(queue)
-        alive[s] || continue
-        targets = findall(!iszero,@view arcs[s,:])
-        length(targets)==1 || continue
-        t = only(targets)
-        total *= arcs[s,t]
-        alive[s] = false
-        arcs[s,t] = 0
-        for r in findall(!iszero,@view arcs[:,s])
-            r==t || (arcs[r,t] += arcs[r,s])
-            arcs[r,s] = 0
-            r==1 || push!(queue,r)
+    vertex[x[n]] = -1
+    vertex[x[1]] = 1
+    v = 1
+    for id in x
+        if vertex[id]<0
+            v += 1
+            vertex[id] = v
         end
     end
-    # The rest is the determinant of the Laplacian without the row and column of
-    # the first vertex, by fraction-free elimination.
-    rest = [s for s in 2:v if alive[s]]
+    degree = zeros(Int,v)
+    direct = Dict{Tuple{Int,Int},Int}()
+    # Self-loops count towards the outdegree, but cannot enter a tree.
+    arcs = [Dict{Int,Int}() for _ in 1:v]
+    incoming = [Int[] for _ in 1:v]
+    a,s = 1,1
+    for b in 2:n+1
+        t = b>n ? 1 : vertex[x[b]]      # the final arc closes the trail
+        t==0 && continue
+        degree[s] += 1
+        if s!=t
+            k = get(arcs[s],t,0)
+            k==0 && push!(incoming[t],s)
+            arcs[s][t] = k+1
+        end
+        if b==a+1 && b<=n
+            direct[(s,t)] = get(direct,(s,t),0)+1
+        end
+        a,s = b,t
+    end
+    total = big(1)
+    for d in degree
+        d>2 && (total *= factorial(big(d-1)))
+    end
+    # Each tree towards vertex 1 must choose one outgoing arc at s.
+    # With only one target t the choice contributes its multiplicity.
+    # Merge s into t, updating only the rows that led to s.
+    queue = [i for i in 2:v if length(arcs[i])==1]
+    while !isempty(queue)
+        i = pop!(queue)
+        t,c = only(arcs[i])
+        c>1 && (total *= c)
+        empty!(arcs[i])
+        for r in incoming[i]
+            old = length(arcs[r])
+            old==0 && continue                   # already contracted into i
+            k = pop!(arcs[r],i)
+            if r!=t
+                weight = get(arcs[r],t,0)
+                weight==0 && push!(incoming[t],r)
+                arcs[r][t] = weight+k
+            end
+            r!=1 && old>1 && length(arcs[r])==1 && push!(queue,r)
+        end
+    end
+    # Only the uncontracted vertices need a dense Laplacian minor.
+    rest = [i for i in 2:v if !isempty(arcs[i])]
     w = length(rest)
-    m = BigInt[(s==t ? sum(@view arcs[s,:]) : -arcs[s,t]) for s in rest, t in rest]
+    m = BigInt[i==j ? sum(values(arcs[i])) : -get(arcs[i],j,0) for i in rest, j in rest]
     last = big(1)
     for k in 1:w
         pivot = findfirst(i->!iszero(m[i,k]),k:w)
@@ -494,7 +655,7 @@ function pairorders(lines::AbstractVector)
     end
     total *= last
     for c in values(direct)
-        total = div(total,factorial(big(c)))
+        c>1 && (total = div(total,factorial(big(c))))
     end
     total
 end

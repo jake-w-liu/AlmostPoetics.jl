@@ -37,3 +37,11 @@ using Test, AlmostPoetics, TOML
         end
     end
 end
+
+@testset "Provider reads a pool together with the manuscript" begin
+    pool=AlmostPoetics.header*"\n\n1\tA\tEin Baum\t0\t0\t0\t0\tgrove\tleaf\n"
+    inputs=Dict("pool"=>pool,"manuscript"=>"Der Wind\n")
+    @test AlmostPoetics.projecttexts(inputs)==["Der Wind","Ein Baum"]
+    @test AlmostPoetics.projecttexts(Dict("pool"=>pool))==["Ein Baum"]
+    @test_throws ArgumentError AlmostPoetics.projecttexts(Dict("pool"=>pool*"2\tB\n"))
+end

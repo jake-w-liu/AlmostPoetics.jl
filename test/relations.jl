@@ -259,3 +259,12 @@ end
     end
     @test differing>10    # the two rules are told apart by these cases
 end
+
+@testset "A return whose predecessor is fixed" begin
+    # The first two lines coincide. An independent exchange is still
+    # available further on, but cannot change the lead-in to return 2.
+    p=returnplan([1,1,2,1,3,1])
+    kept=linkorders(p,[];target=2=>1)
+    @test kept.count==2 && kept.witness==collect(1:6)
+    @test linkorders(p,[];target=2=>3).witness===nothing
+end

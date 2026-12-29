@@ -637,6 +637,40 @@ end
         end
     end
     @test pairs==1005 && partial>pairs
+    # Include the long, repetitive case, including the threshold at which
+    # the context ranks take over. The oracle enumerates every possible
+    # match. Check exact copies as well as the histogram of depths.
+    for n in (257,258,259,385)
+        t=mod1.(1:n,7)
+        t[2]=42
+        order=collect(1:n)
+        order[2],order[3]=3,2
+        plan=returnplan(t)
+        for marks in (nothing,mod.(1:n-1,3),isodd.(1:n-1))
+            @test holds(plan,t,order,marks)
+        end
+        order=reverse(order)
+        @test holds(plan,t,order,nothing)
+        @test holds(plan,t,order,[i%11==0 for i in 1:n-1])
+    end
+    # A run of tied positions must not lose the preference for copies at
+    # the same place. Distinct layers must break ties at the correct depth.
+    t=ones(Int,320)
+    t[2]=2
+    t[200]=3
+    o=collect(1:320)
+    o[2],o[7],o[200]=200,2,7
+    @test holds(returnplan(t),t,o,nothing)
+    @test holds(returnplan(t),t,o,[i%5==0 for i in 1:319])
+    # For general labels use == even if dictionary equality would distinguish them.
+    @test holds(returnplan(t),t,o,[isodd(i) ? -0.0 : 0.0 for i in 1:319])
+    # A long matching suffix of the whole exchange includes the terminal unit.
+    t=ones(Int,3000)
+    t[2]=2
+    t[4]=3
+    plan=returnplan(t)
+    @test linedepths(plan,2,4)==linedepths(plan,exchange(plan,2,4))
+    @test linedepths(plan,2,4).depth[end]==length(t)-4
     # Longer texts over few lines, so that long stretches repeat, in any order and with partial exchanges.
     state=UInt64(184)
     function pick(k)
@@ -673,4 +707,17 @@ end
         @test fine
     end
     @test cases>500
+end
+
+@testset "Pair counts with many forced arcs" begin
+    # Closing an ordered cycle introduces no choice. Repeated identical
+    # arcs are indistinguishable even when their multiplicities are large.
+    @test pairorders(repeat(1:2000,2))==1
+    @test pairorders(repeat(1:200,7))==1
+    # Two disjoint cycles meeting at the root. There are exactly six
+    # ways to interleave two copies of each, with the root at both ends.
+    a,b=collect(2:900),collect(901:1800)
+    @test pairorders(vcat(1,a,1,a,1,b,1,b,1))==6
+    @test pairorders(fill(1,1000))==1
+    @test pairorders(collect(1:1000))==1
 end

@@ -23,3 +23,22 @@ function bench(m)
 end
 println("operation\tsize\tseconds\tbytes")
 foreach(bench,(1000,5000))
+
+# An early exchange followed by a long run of repeated lines, and a passage
+# that repeats verbatim. Record wall time and allocated bytes separately.
+function repetitions(n)
+    x=ones(Int,n)
+    x[2]=2
+    p=returnplan(x)
+    order=collect(1:n)
+    order[2],order[3]=3,2
+    measure(()->linedepths(p,order),"repeated",n)
+    x[4]=3
+    q=returnplan(x)
+    @assert linedepths(q,2,4).depth[end]==n-4
+    measure(()->linedepths(q,2,4),"whole",n)
+    y=repeat(1:div(n,2),2)
+    @assert pairorders(y)==1
+    measure(()->pairorders(y),"forced",n)
+end
+foreach(repetitions,(1000,4000))
