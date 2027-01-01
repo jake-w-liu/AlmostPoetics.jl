@@ -9,6 +9,27 @@ struct ReturnPlan
     count::BigInt
 end
 
+# Both counts need dense line identities, frequencies and return positions.
+# Counting all orders does not require constructing the groups of movable runs.
+function lineids(lines)
+    Base.require_one_based_indexing(lines)
+    n = length(lines)
+    check(n>0, "empty sequence")
+    check(all(s->s isa AbstractString && !isempty(strip(s)),lines) ||
+          all(s->s isa Integer && !(s isa Bool) && s>0,lines),
+          "lines must be nonblank strings or positive integer IDs")
+    ids = Dict{eltype(lines),Int}()
+    x,freq = Vector{Int}(undef,n),zeros(Int,n)
+    returns = Int[]
+    for i in eachindex(lines)
+        id = get!(ids,lines[i],length(ids)+1)
+        x[i] = id
+        freq[id] += 1
+        freq[id]>1 && push!(returns,i)
+    end
+    x,freq,returns
+end
+
 """
     returnplan(lines; labels=nothing)
 
@@ -19,32 +40,19 @@ The result counts distinct sequences including the original, and lists the
 one-based positions of second and subsequent occurrences. Equality is literal.
 """
 function returnplan(lines::AbstractVector; labels=nothing)
-    Base.require_one_based_indexing(lines)
-    n = length(lines)
-    check(n>0, "empty sequence")
-    check(all(s->s isa AbstractString && !isempty(strip(s)),lines) ||
-          all(s->s isa Integer && !(s isa Bool) && s>0,lines),
-          "lines must be nonblank strings or positive integer IDs")
-    if !isnothing(labels)
+    x,freq,returns = lineids(lines)
+    n = length(x)
+    if isnothing(labels)
+        mark = nothing
+        index = Dict{NTuple{3,Int},Int}()
+    else
         check(labels isa AbstractVector && length(labels)==n && !any(ismissing,labels),
               "provide one nonmissing label per line")
         Base.require_one_based_indexing(labels)
+        keys = Dict{eltype(labels),Int}()
+        mark = [get!(keys,labels[i],length(keys)+1) for i in eachindex(labels)]
+        index = Dict{Tuple{Int,Int,Vector{Int}},Int}()
     end
-    ids = Dict{eltype(lines),Int}()
-    keys = Dict{isnothing(labels) ? Int : eltype(labels),Int}()
-    x,mark = zeros(Int,n),zeros(Int,n)
-    freq = zeros(Int,n)
-    returns = Int[]
-    for i in eachindex(lines)
-        id = get!(ids,lines[i],length(ids)+1)
-        x[i] = id
-        freq[id] += 1
-        freq[id]>1 && push!(returns,i)
-        if !isnothing(labels)
-            mark[i] = get!(keys,labels[i],length(keys)+1)
-        end
-    end
-    index = Dict{Tuple{Int,Int,Vector{Int}},Int}()
     groups = Vector{UnitRange{Int}}[]
     groupat,runat = zeros(Int,n),fill(1:0,n)
     left = 1
@@ -52,7 +60,8 @@ function returnplan(lines::AbstractVector; labels=nothing)
         (right==n || freq[x[right]]>1) || continue
         if right>left+1
             run = (left+1):(right-1)
-            key = (x[left],x[right],mark[run])
+            # Without labels, equal widths suffice. Avoid a vector of zeros per run.
+            key = (x[left],x[right],isnothing(mark) ? length(run) : mark[run])
             g = get!(index,key,length(groups)+1)
             g>length(groups) && push!(groups,UnitRange{Int}[])
             push!(groups[g],run)
@@ -572,21 +581,26 @@ in a tree. It is merged with that line before the trees are counted, so a passag
 that returns line by line adds no work beyond its length.
 """
 function pairorders(lines::AbstractVector)
-    p = returnplan(lines)
-    x,n = p.lines,length(p.lines)
-    n==1 && return big(1)
-    isempty(p.returns) && return big(1)
-    # The plan uses consecutive line IDs. Mark one ID per repeated line
-    # and number the distinct anchors in order of first occurrence.
+    x,freq,returns = lineids(lines)
+    isempty(returns) && return big(1)
+    n = length(x)
+    # If every line has only one possible successor, the starting line
+    # determines the entire text. Reuse this space for the vertex map.
     vertex = zeros(Int,n)
-    for i in p.returns
-        vertex[x[i]] = -1
+    for i in 2:n
+        successor = vertex[x[i-1]]
+        if successor!=0 && successor!=x[i]
+            fill!(vertex,0)
+            break
+        end
+        vertex[x[i-1]] = x[i]
+        i==n && return big(1)
     end
-    vertex[x[n]] = -1
+    # Give each repeated line and both endpoints a vertex in order of appearance.
     vertex[x[1]] = 1
     v = 1
     for id in x
-        if vertex[id]<0
+        if vertex[id]==0 && (freq[id]>1 || id==x[n])
             v += 1
             vertex[id] = v
         end

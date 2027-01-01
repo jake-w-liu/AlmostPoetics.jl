@@ -1,6 +1,6 @@
 # This file is machine-generated - editing it directly is not advised
 
-julia_version = "1.13.5"
+julia_version = "1.13.6"
 manifest_format = "2.1"
 project_hash = "ffddfaa7c33f1b9158ad4325d5d4298bda3f82d9"
 
@@ -8,7 +8,7 @@ project_hash = "ffddfaa7c33f1b9158ad4325d5d4298bda3f82d9"
 deps = ["SHA", "TOML"]
 path = "."
 uuid = "1d87ab6c-c599-41ca-9e10-c31b7633801f"
-version = "0.7.6"
+version = "1.0.0"
 
 [[deps.Dates]]
 deps = ["Printf"]

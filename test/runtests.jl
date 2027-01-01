@@ -38,6 +38,39 @@ using Test, AlmostPoetics
         @test alignnotes(s,[0.3,0.2,0.2,0.2]).syllable == [1,1,2,3]
         @test alignnotes(s,[0.3,0.2,0.2,0.2-1e-12]).syllable == [1,2,3,3]
     end
+    @testset "Alignment against all admissible hold lengths" begin
+        d = lexicon(IOBuffer("a AH0\nbee B IY1"))
+        # Integer twentieths give exact ties. The last length varies slowest
+        # in product order, so the first minimum favors a fresh final attack.
+        for m in 1:4, mask in 0:(2^m-1), n in m:3m
+            stressed = [isodd(mask >> (i-1)) for i in 1:m]
+            s = scanline(d,join(ifelse.(stressed,"bee","a")," "))
+            weights = [5*mod(3i+m,5) for i in 1:n]
+            best, ids = typemax(Int),Int[]
+            for lens in Iterators.product(ntuple(_->1:3,m)...)
+                sum(lens)==n || continue
+                start = 1
+                loss = 0
+                for (i,k) in enumerate(lens)
+                    loss += stressed[i] ? 20-weights[start]+2*(k-1) : weights[start]+13*(k-1)
+                    start += k
+                end
+                if loss<best
+                    best = loss
+                    ids = [i for (i,k) in enumerate(lens) for _ in 1:k]
+                end
+            end
+            aligned = alignnotes(s,weights./20)
+            @test aligned.loss ≈ best/20
+            @test aligned.syllable == ids
+            @test cumsum(aligned.attack) == ids
+        end
+        s = scanline(d,"a bee")
+        @test alignnotes(s,[0,1];maxhold=1).loss == 0
+        @test alignnotes(s,[0,1];maxhold=typemax(Int)).syllable == [1,2]
+        @test_throws ArgumentError alignnotes(s,[0,1,1];maxhold=1)
+        @test_throws ArgumentError alignnotes(s,[0,NaN])
+    end
     @testset "Writer's connections" begin
         s = Dict("a" => readlyrics(IOBuffer("# title\nA spring\n[Verse]\nA ring\nIt’s gone")),
                  "b" => ["The blue boat"])

@@ -1,6 +1,18 @@
 # AlmostPoetics.jl
 
-Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. Use [German lexical readings](docs/german.md) offline or the [optional Japanese reader](docs/japanese.md) with editable overrides. AlmostPoetics uses Julia 1.13 or newer and the SHA and TOML standard libraries. Run the tests from this folder with the current Julia release.
+Write and compare poems and lyrics in English, Mandarin, Japanese and German, with or without a melody. [Language choices](docs/languages.md) explains where to provide pronunciations. Japanese counts morae. Use [German lexical readings](docs/german.md) offline or the [optional Japanese reader](docs/japanese.md) with editable overrides. AlmostPoetics supports Julia 1.x from 1.13 onward and the SHA and TOML standard libraries.
+
+## Installation
+
+Install from the public repository in the Julia environment where you plan to use the package.
+
+```julia
+using Pkg
+Pkg.add(url="https://github.com/jake-w-liu/AlmostPoetics.jl.git")
+using AlmostPoetics
+```
+
+To run the examples and tests with their relative paths, start from a checkout of the repository. Run the tests with the current stable Julia release.
 
 ```sh
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
@@ -131,3 +143,7 @@ Choose syllable attacks to compare words or every note to include written turns.
 ## What can change before a refrain?
 
 Run `julia --project=. examples/returns.jl`. The [return analysis](src/Returns.jl) preserves every ordered pair count, every repeated line at its written positions and any positional labels. The [guide](docs/languages.md) shows how to protect prosody and use German and Japanese readings. The [short Mandarin example](examples/mandarin.jl) also demonstrates a less restrictive comparison that preserves only symmetric distances when an entire cycle is reversed.
+
+## License
+
+The [MIT license](LICENSE) covers the code. The bundled Mandarin readings carry the [Unicode license](data/UNICODE-LICENSE.md). The [German pronunciation data](data/german/LICENSE.md) have their own attribution and CC BY-SA 4.0 terms. The [optional Japanese reader](docs/japanese.md) installs its dictionary separately.

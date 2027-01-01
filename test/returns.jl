@@ -712,6 +712,10 @@ end
 @testset "Pair counts with many forced arcs" begin
     # Closing an ordered cycle introduces no choice. Repeated identical
     # arcs are indistinguishable even when their multiplicities are large.
+    # The last departure from α can still introduce a new choice.
+    @test pairorders(split("α β α β α γ α"))==3
+    @test pairorders([1,2,3,1,2])==1
+    @test pairorders([1,2,1,3,1])==2
     @test pairorders(repeat(1:2000,2))==1
     @test pairorders(repeat(1:200,7))==1
     # Two disjoint cycles meeting at the root. There are exactly six

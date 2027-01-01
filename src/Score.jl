@@ -13,33 +13,50 @@ function alignnotes(s::Scan,strengths::AbstractVector;maxhold::Int=3)
     m,n = length(s.units),length(strengths)
     check(maxhold>=1 && n>=m && cld(n,m)<=maxhold,"cannot fit $m syllables to $n notes")
     a = [unitvalue(x,"note strength") for x in strengths]
-    cost = fill(Inf,m+1,n+1)
-    parent = zeros(Int,m+1,n+1)
-    cost[1,1]=0
+    # A prefix of i syllables uses i attacks plus h holds. There are only
+    # n-m holds in the entire line. Keep the previous row of costs and
+    # the chosen length of each reachable transition for backtracking.
+    holds = n-m
+    room = min(holds,maxhold-1)
+    # The lower bound counts holds that cannot fit in the suffix. The
+    # upper bound counts what this prefix can use, including all its holds.
+    low(i) = max(0,holds-(m-i)*room)
+    high(i) = min(holds,i*room)
+    # Either the total number of holds or the total remaining capacity
+    # bounds the range of feasible prefix counts. Only one state ends at n.
+    width = 1+min(holds,m*room-holds)
+    prev = Vector{Float64}(undef,width)
+    row = similar(prev)
+    parent = Matrix{Int}(undef,width,m)
+    prev[1] = 0
     for i in 1:m
         accented = s.units[i].stress>0
-        for j in i:n, k in 1:min(maxhold,j-i+1)
-            # Prefer long notes on accented syllables. Split an unstressed
-            # syllable over several attacks only if the gain warrants it.
-            mismatch = accented ? 1-a[j-k+1] : a[j-k+1]
-            loss = cost[i,j-k+1] + mismatch + (k-1)*(accented ? 0.10 : 0.65)
-            # Two additions per syllable can round equal paths differently.
-            # Keep the shorter final hold when costs differ only by roundoff.
-            best = cost[i+1,j+1]
-            if loss<best && !isapprox(loss,best; rtol=2i*eps(Float64))
-                cost[i+1,j+1] = loss
-                parent[i+1,j+1] = k
+        lo = low(i)
+        for h in lo:high(i)
+            j = i+h
+            best = Inf
+            for k in max(1,h+1-high(i-1)):min(maxhold,h+1-low(i-1))
+                mismatch = accented ? 1-a[j-k+1] : a[j-k+1]
+                loss = prev[h-k+2-low(i-1)] + mismatch + (k-1)*(accented ? 0.10 : 0.65)
+                # Two additions per syllable can round equal paths differently.
+                # Keep the shorter final hold when costs differ only by roundoff.
+                if loss<best && !isapprox(loss,best; rtol=2i*eps(Float64))
+                    best = loss
+                    parent[h-lo+1,i] = k
+                end
             end
+            row[h-lo+1] = best
         end
+        prev,row = row,prev
     end
     ids = zeros(Int,n)
     j = n
     for i in m:-1:1
-        k = parent[i+1,j+1]
+        k = parent[j-i+1-low(i),i]
         ids[j-k+1:j] .= i
         j -= k
     end
-    (syllable=ids,attack=[true;diff(ids).!=0],loss=cost[end,end])
+    (syllable=ids,attack=[true;diff(ids).!=0],loss=prev[1])
 end
 
 # Two bars with a final eighth reserved for breath. Pick exactly one onset
